@@ -49,9 +49,18 @@ public final class Main {
      */
     public static final String CLI_PLAYER_COUNT_PROPERTY = "forge.cliPlayerCount";
 
+    /**
+     * Prefix of the system properties holding a seat's player name from --name/--name1 .. --name8 (0-based seat
+     * appended, e.g. "forge.cliSeatName.2"), read by the Constructed lobby. MaMo names each seat after the Legacy
+     * Game player whose deck sits there. Never saved as a preference by the CLI itself.
+     */
+    public static final String CLI_SEAT_NAME_PROPERTY_PREFIX = "forge.cliSeatName.";
+
     private static final class GuiLaunchOptions {
         /** Deck name per lobby seat from --deck/--deck1 .. --deck8; null where none was given. */
         private final String[] seatDecks = new String[MAX_CLI_SEATS];
+        /** Player name per lobby seat from --name/--name1 .. --name8; null where none was given. */
+        private final String[] seatNames = new String[MAX_CLI_SEATS];
         private GuiDeckFormat format = GuiDeckFormat.COMMANDER;
         private String pendingReplayPath;
         private boolean pendingReplayShuffle = false;
@@ -257,6 +266,11 @@ public final class Main {
                 options.seatDecks[seat] = requireOptionValue(args, ++i, arg);
                 continue;
             }
+            final int nameSeat = cliNameSeatIndex(arg);
+            if (nameSeat >= 0) {
+                options.seatNames[nameSeat] = requireOptionValue(args, ++i, arg);
+                continue;
+            }
             switch (arg) {
                 case "--guarantee-cards-under-test":
                     options.guaranteeCardsUnderTest = true;
@@ -284,10 +298,19 @@ public final class Main {
 
     /** Lobby seat (0-based) a deck option fills: --deck and --deck1 are seat 0, --deck2 .. --deck8 seats 1-7; -1 otherwise. */
     public static int cliSeatIndex(final String option) {
-        if ("--deck".equals(option)) {
+        return seatIndex("--deck", option);
+    }
+
+    /** Lobby seat (0-based) a name option names: --name and --name1 are seat 0, --name2 .. --name8 seats 1-7; -1 otherwise. */
+    public static int cliNameSeatIndex(final String option) {
+        return seatIndex("--name", option);
+    }
+
+    private static int seatIndex(final String prefix, final String option) {
+        if (prefix.equals(option)) {
             return 0;
         }
-        if (option == null || option.length() != "--deckN".length() || !option.startsWith("--deck")) {
+        if (option == null || option.length() != prefix.length() + 1 || !option.startsWith(prefix)) {
             return -1;
         }
         final int seat = option.charAt(option.length() - 1) - '1';
@@ -305,6 +328,12 @@ public final class Main {
         // Plain system property (not a PlayerPanel call): PlayerPanel's static init needs the skin, which isn't loaded yet.
         if (options.guaranteeCardsUnderTest) {
             System.setProperty("forge.guaranteeCardsUnderTestP1", "true");
+        }
+        for (int seat = 0; seat < MAX_CLI_SEATS; seat++) {
+            final String name = options.seatNames[seat] == null ? "" : options.seatNames[seat].trim();
+            if (!name.isEmpty()) {
+                System.setProperty(CLI_SEAT_NAME_PROPERTY_PREFIX + seat, name);
+            }
         }
         int highestSeat = -1;
         for (int seat = 0; seat < MAX_CLI_SEATS; seat++) {
@@ -349,7 +378,7 @@ public final class Main {
 
     private static void printGuiUsage() {
         System.out.println("GUI mode usage:");
-        System.out.println("  java -jar <jar> gui [--format commander|oathbreaker|tinyleaders|brawl|constructed] [--deck <name>] [--deck2 <name>] [--deck3..--deck8 <name>] [--guarantee-cards-under-test]");
+        System.out.println("  java -jar <jar> gui [--format commander|oathbreaker|tinyleaders|brawl|constructed] [--deck <name>] [--deck2 <name>] [--deck3..--deck8 <name>] [--name1..--name8 <player>] [--guarantee-cards-under-test]");
         System.out.println("  java -jar <jar> --deck <name> [--deck2 <name>] [--format <format>]");
     }
 

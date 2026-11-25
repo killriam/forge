@@ -40,6 +40,13 @@ public enum VSubmenuConstructed implements IVSubmenu<CSubmenuConstructed> {
         while (lobby.getNumberOfSlots() < Math.min(cliPlayerCount, lobby.getSlotLimit())) {
             lobby.addSlot();
         }
+        // --name1..--name8: each seat is named after the player whose deck sits there (MaMo's Legacy Game table).
+        for (int seat = 0; seat < lobby.getNumberOfSlots(); seat++) {
+            final String name = System.getProperty(forge.view.Main.CLI_SEAT_NAME_PROPERTY_PREFIX + seat);
+            if (name != null && !name.isEmpty()) {
+                lobby.getSlot(seat).setName(name);
+            }
+        }
 
         vLobby.setPlayerChangeListener(lobby::applyToSlot);
 

@@ -18,6 +18,17 @@ public class MainCliSeatsTest {
     }
 
     @Test
+    public void nameOptionsMapToSeats() {
+        assertEquals(0, Main.cliNameSeatIndex("--name"));
+        assertEquals(0, Main.cliNameSeatIndex("--name1"));
+        assertEquals(1, Main.cliNameSeatIndex("--name2"));
+        assertEquals(7, Main.cliNameSeatIndex("--name8"));
+        assertEquals(-1, Main.cliNameSeatIndex("--name9"));
+        assertEquals(-1, Main.cliNameSeatIndex("--deck2"));
+        assertEquals(-1, Main.cliSeatIndex("--name2"));
+    }
+
+    @Test
     public void otherOptionsAreNoSeat() {
         assertEquals(-1, Main.cliSeatIndex("--deck9"));
         assertEquals(-1, Main.cliSeatIndex("--deck0"));
