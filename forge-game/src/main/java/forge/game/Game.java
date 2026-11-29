@@ -614,6 +614,17 @@ public class Game {
             return;
         }
 
+        // A game ended as a draw from outside the rules (e.g. a simulation timeout) leaves the players
+        // still in it without an outcome, and onGameOver() below would then mark each of them a winner.
+        // The rules-driven draws already call intentionalDraw() first, so for them this changes nothing.
+        if (reason == GameEndReason.Draw) {
+            for (Player p : allPlayers) {
+                if (p.getOutcome() == null) {
+                    p.intentionalDraw();
+                }
+            }
+        }
+
         for (Player p : allPlayers) {
             p.clearController();
         }
