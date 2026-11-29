@@ -1790,6 +1790,12 @@ public class Player extends GameEntity implements Comparable<Player> {
         return true;
     }
 
+    /**
+     * Keeps this seat's CardsUnderTest within its top-N library cards, N being the seat's
+     * {@link RegisteredPlayer#getCardsUnderTestWindow() window} (10 for the GUI option). Each card
+     * outside the window is swapped with a random non-test card inside it, using the game's RNG, so
+     * the result is reproducible under a fixed seed. The name is kept from the original top-10 version.
+     */
     public void ensureCardsUnderTestInTop10() {
         if (!isGuaranteeCardsUnderTestTop10()) {
             return;
@@ -1799,13 +1805,17 @@ public class Player extends GameEntity implements Comparable<Player> {
         if (deck == null || deck.getCardsUnderTest().isEmpty()) {
             return;
         }
+        if (rp.isCardsUnderTestBeforePlayOnly()
+                && game.getAge() != GameStage.BeforeMulligan && game.getAge() != GameStage.Mulligan) {
+            return;
+        }
         final PlayerZone libZone = getZone(ZoneType.Library);
         if (libZone == null || libZone.isEmpty()) {
             return;
         }
         final List<Card> currentLib = new ArrayList<>(libZone.getCards());
         final int libSize = currentLib.size();
-        final int topWindow = Math.min(10, libSize);
+        final int topWindow = Math.min(rp.getCardsUnderTestWindow(), libSize);
         final List<String> targetNames = deck.getCardsUnderTest();
 
         // Collect all cards in library matching any of targetNames

@@ -230,9 +230,24 @@ public class Match {
     }
 
     private static void preparePlayerZone(Player player, final ZoneType zoneType, CardPool section, boolean canRandomFoil) {
+        preparePlayerZone(player, zoneType, section, canRandomFoil, null);
+    }
+
+    /**
+     * @param cardsUnderTest when not null, the cards are created in a fixed order instead of the pool's
+     *                       hash order: every other card sorted, then the cards named here (sorted). Two
+     *                       decks that differ only in their card under test then build libraries that match
+     *                       position for position, and card ids are assigned in the same order.
+     */
+    private static void preparePlayerZone(Player player, final ZoneType zoneType, CardPool section,
+                                          boolean canRandomFoil, final List<String> cardsUnderTest) {
         PlayerZone library = player.getZone(zoneType);
         List<Card> newLibrary = new ArrayList<>();
-        for (final Entry<PaperCard, Integer> stackOfCards : section) {
+        Iterable<Entry<PaperCard, Integer>> stacks = section;
+        if (cardsUnderTest != null) {
+            stacks = canonicalOrder(section, cardsUnderTest);
+        }
+        for (final Entry<PaperCard, Integer> stackOfCards : stacks) {
             final PaperCard cp = stackOfCards.getKey();
             for (int i = 0; i < stackOfCards.getValue(); i++) {
                 final Card card = Card.fromPaperCard(cp, player);
@@ -247,6 +262,23 @@ public class Match {
             }
         }
         library.setCards(newLibrary);
+    }
+
+    static List<Entry<PaperCard, Integer>> canonicalOrder(final CardPool section, final List<String> cardsUnderTest) {
+        final Comparator<PaperCard> byCard = Comparator.<PaperCard, String>comparing(PaperCard::getName)
+                .thenComparing(PaperCard::getEdition)
+                .thenComparing(PaperCard::getCollectorNumber)
+                .thenComparingInt(PaperCard::getArtIndex)
+                .thenComparing(PaperCard::isFoil);
+        final List<Entry<PaperCard, Integer>> others = new ArrayList<>();
+        final List<Entry<PaperCard, Integer>> underTest = new ArrayList<>();
+        for (final Entry<PaperCard, Integer> e : section) {
+            (cardsUnderTest.contains(e.getKey().getName()) ? underTest : others).add(e);
+        }
+        others.sort(Entry.comparingByKey(byCard));
+        underTest.sort(Entry.comparingByKey(byCard));
+        others.addAll(underTest);
+        return others;
     }
 
     private void prepareAllZones(final Game game) {
@@ -361,7 +393,8 @@ public class Match {
                 }
             }
 
-            preparePlayerZone(player, ZoneType.Library, myDeck.getLeft().getMain(), psc.useRandomFoil());
+            preparePlayerZone(player, ZoneType.Library, myDeck.getLeft().getMain(), psc.useRandomFoil(),
+                    rules.isCanonicalLibraryOrder() ? toCheck.getCardsUnderTest() : null);
             if (myDeck.getLeft().has(DeckSection.Sideboard)) {
                 preparePlayerZone(player, ZoneType.Sideboard, myDeck.getLeft().get(DeckSection.Sideboard), psc.useRandomFoil());
 

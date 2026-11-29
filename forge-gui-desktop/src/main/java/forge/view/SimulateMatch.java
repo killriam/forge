@@ -52,7 +52,18 @@ public class SimulateMatch {
     private static Boolean flatMonteCarlo = null;
     private static Boolean flatMonteCarloMax = null;
 
+    /** What this build's sim mode supports, printed by {@code sim -capabilities} so a caller can check first. */
+    public static final String SIM_CAPABILITIES = "cards-under-test-window first-player per-game-seed";
+
+    /** Set by -ss: game i (0-based) of the run starts from seed perGameSeedBase + i. */
+    private static Long perGameSeedBase = null;
+
     public static void simulate(String[] args) {
+        if (Arrays.asList(args).contains("-capabilities")) {
+            System.out.println("SIM_CAPABILITIES: " + SIM_CAPABILITIES);
+            System.out.flush();
+            return;
+        }
         try {
             FModel.initialize(null, null);
         } catch (ExceptionInInitializerError | Exception e) {
@@ -148,6 +159,15 @@ public class SimulateMatch {
             MyRandom.setRandom(new Random(seed));
         }
 
+        // -ss: reset the RNG before every game, so game i starts identically in every run with the
+        // same seed. It wins over -s. Libraries are also built in a fixed order, so decks that differ
+        // only in their card under test shuffle into the same positions.
+        perGameSeedBase = null;
+        if (params.containsKey("ss")) {
+            perGameSeedBase = Long.parseLong(params.get("ss").get(0));
+            seed = perGameSeedBase;
+        }
+
         GameType type = GameType.Constructed;
         if (params.containsKey("f")) {
             type = GameType.valueOf(WordUtil.capitalize(params.get("f").get(0)));
@@ -160,6 +180,9 @@ public class SimulateMatch {
 
         if (matchSize != 0) {
             rules.setGamesPerMatch(matchSize);
+        }
+        if (perGameSeedBase != null) {
+            rules.setCanonicalLibraryOrder(true);
         }
 
         if (params.containsKey("t")) {
@@ -246,6 +269,38 @@ public class SimulateMatch {
             rules.setSimTimeout(Integer.parseInt(params.get("c").get(0)));
         }
 
+        // -g N: P1's CardsUnderTest are kept within its top N library cards before the opening hand.
+        if (params.containsKey("g")) {
+            int window = Integer.parseInt(params.get("g").get(0));
+            if (window < 1) {
+                System.out.println("-g needs a window of at least 1, got " + window);
+                return;
+            }
+            if (pp.isEmpty()) {
+                System.out.println("-g needs at least one deck (-d)");
+                return;
+            }
+            RegisteredPlayer p1 = pp.get(0);
+            if (p1.getDeck().getCardsUnderTest().isEmpty()) {
+                System.out.println("-g given, but P1's deck has no CardsUnderTest in [metadata]; match cannot start");
+                return;
+            }
+            p1.setGuaranteeCardsUnderTestInOpeningWindow(window);
+            System.out.println("Cards under test " + p1.getDeck().getCardsUnderTest() + " kept within P1's top "
+                    + window + " library cards");
+        }
+
+        // -fp N: seat N (1-based, in -d order) takes the first turn of every game, no coin flip.
+        if (params.containsKey("fp")) {
+            int firstSeat = Integer.parseInt(params.get("fp").get(0));
+            if (firstSeat < 1 || firstSeat > pp.size()) {
+                System.out.println("-fp must be a seat from 1 to " + pp.size() + ", got " + firstSeat);
+                return;
+            }
+            rules.setFixedStartingPlayer(firstSeat - 1);
+            System.out.println("Seat " + firstSeat + " takes the first turn in every game");
+        }
+
         // Replay mode: reorder libraries from a replay JSON log
         if (params.containsKey("r")) {
             String replayPath = params.get("r").get(0);
@@ -284,7 +339,9 @@ public class SimulateMatch {
         }
 
         sb.append(" - ").append(Lang.nounWithNumeral(nGames, "game")).append(" of ").append(type);
-        if (seed != null) {
+        if (perGameSeedBase != null) {
+            sb.append(" per-game seed ").append(perGameSeedBase).append("+i");
+        } else if (seed != null) {
             sb.append(" seed ").append(seed);
         }
 
@@ -296,6 +353,7 @@ public class SimulateMatch {
             int iGame = 0;
             while (!mc.isMatchOver()) {
                 // play games until the match ends
+                reseedForGame(iGame);
                 if (!scenarioExpectedHands.isEmpty()) {
                     runScenarioVerification(mc, iGame, outputGamelog, scenarioExpectedHands);
                 } else {
@@ -305,6 +363,7 @@ public class SimulateMatch {
             }
         } else {
             for (int iGame = 0; iGame < nGames; iGame++) {
+                reseedForGame(iGame);
                 if (!scenarioExpectedHands.isEmpty()) {
                     runScenarioVerification(mc, iGame, outputGamelog, scenarioExpectedHands);
                 } else {
@@ -319,8 +378,15 @@ public class SimulateMatch {
         System.out.flush();
     }
 
+    /** With -ss, resets the RNG to seed + iGame before game iGame is created. */
+    private static void reseedForGame(int iGame) {
+        if (perGameSeedBase != null) {
+            MyRandom.setRandom(new Random(perGameSeedBase + iGame));
+        }
+    }
+
     private static void argumentHelp() {
-        System.out.println("Syntax: forge.exe sim -d <deck1[.dck]> ... <deckX[.dck]> -D [D] -n [N] -m [M] -t [T] -p [P] -f [F] -q -r [R] -s [S] -scenario [SC] -l [L1] [L2] -a [A] -mc [on|off]");
+        System.out.println("Syntax: forge.exe sim -d <deck1[.dck]> ... <deckX[.dck]> -D [D] -n [N] -m [M] -t [T] -p [P] -f [F] -q -r [R] -s [S] -ss [SS] -g [G] -fp [FP] -scenario [SC] -l [L1] [L2] -a [A] -mc [on|off]");
         System.out.println("\tsim - stands for simulation mode");
         System.out.println("\tdeck1 (or deck2,...,X) - constructed deck name or filename (has to be quoted when contains multiple words)");
         System.out.println("\tdeck is treated as file if it ends with a dot followed by three numbers or letters");
@@ -330,7 +396,12 @@ public class SimulateMatch {
         System.out.println("\tT - Type of tournament to run with all provided decks (Bracket, RoundRobin, Swiss)");
         System.out.println("\tP - Amount of players per match (used only with Tournaments, defaults to 2)");
         System.out.println("\tF - format of games, defaults to constructed");
-        System.out.println("\tS - RNG seed for simulation");
+        System.out.println("\tS - RNG seed for simulation (one seed for the whole run)");
+        System.out.println("\tSS - Per-game seed: game i (0-based) starts from seed SS+i, so it starts identically in every run. Wins over -s.");
+        System.out.println("\t    Also builds libraries in a fixed order, so decks differing only in their CardsUnderTest card shuffle alike.");
+        System.out.println("\tG - Keep P1's CardsUnderTest cards within its top G library cards before the opening hand (e.g. 18).");
+        System.out.println("\tFP - Seat FP (1-based, in -d order) takes the first turn of every game, with no coin flip.");
+        System.out.println("\tcapabilities - Print this build's SIM_CAPABILITIES line and exit.");
         System.out.println("\tA - AI profile per player, in the same order as the decks (e.g. -a Default Experimental)");
         System.out.println("\tc - Clock flag. Set the maximum time in seconds before calling the match a draw, defaults to 120.");
         System.out.println("\tmc - Flat Monte Carlo AI refinement for this run, on, max or off (default off in simulations; max = desktop strength). Prints timing statistics at the end when on.");

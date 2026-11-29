@@ -289,6 +289,29 @@ public class GameRules {
     public void setReplayStartingPlayerIndex(final int idx) { this.replayStartingPlayerIndex = idx; }
 
     /**
+     * When true, {@link #getReplayStartingPlayerIndex()} picks the starting player of every game
+     * without replay mode: no coin flip, and no "loser of the previous game goes first" either.
+     * Set by {@code sim -fp}.
+     */
+    private boolean fixedStartingPlayer = false;
+
+    public boolean isFixedStartingPlayer() { return fixedStartingPlayer; }
+    public void setFixedStartingPlayer(final int idx) {
+        this.fixedStartingPlayer = true;
+        this.replayStartingPlayerIndex = idx;
+    }
+
+    /**
+     * When true, each library is built in a fixed order before its first shuffle: the non-test cards
+     * sorted, then the seat's CardsUnderTest. Two decks that differ only in their card under test then
+     * get identical libraries from the same seed, apart from that one card. Set by {@code sim -ss}.
+     */
+    private boolean canonicalLibraryOrder = false;
+
+    public boolean isCanonicalLibraryOrder() { return canonicalLibraryOrder; }
+    public void setCanonicalLibraryOrder(final boolean value) { this.canonicalLibraryOrder = value; }
+
+    /**
      * Turns this rules object back into a normal (non-replay) game, e.g. for a rematch after
      * a replay game: random coin toss, normal shuffles, and the new game is auto-saved again.
      */

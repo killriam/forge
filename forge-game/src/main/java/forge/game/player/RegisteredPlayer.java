@@ -318,6 +318,30 @@ public class RegisteredPlayer {
         return this;
     }
 
+    /** How many top library cards the cards under test are kept within (the GUI option uses 10). */
+    private int cardsUnderTestWindow = 10;
+    /** When true, the guarantee only applies before the game is in play (setup shuffle and mulligans). */
+    private boolean cardsUnderTestBeforePlayOnly = false;
+
+    public int getCardsUnderTestWindow() {
+        return cardsUnderTestWindow;
+    }
+    public boolean isCardsUnderTestBeforePlayOnly() {
+        return cardsUnderTestBeforePlayOnly;
+    }
+
+    /**
+     * Keeps this seat's CardsUnderTest within the top {@code window} library cards, but only for the
+     * shuffles before the game is in play (used by the {@code sim -g} option). A mid-game shuffle is
+     * left alone, so the card is guaranteed among the first cards drawn, not repeatedly restored.
+     */
+    public RegisteredPlayer setGuaranteeCardsUnderTestInOpeningWindow(int window) {
+        this.guaranteeCardsUnderTestTop10 = window > 0;
+        this.cardsUnderTestWindow = window;
+        this.cardsUnderTestBeforePlayOnly = true;
+        return this;
+    }
+
     public boolean isGuaranteedLandDrop() {
         return guaranteedLandDrop;
     }

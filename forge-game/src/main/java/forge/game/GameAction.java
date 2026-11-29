@@ -2511,7 +2511,9 @@ public class GameAction {
 
             // Replay mode: reproduce the original game's starting player instead of a random
             // coin toss, so turn order matches the recorded game from the very first turn.
-            if (game.getRules().isReplayMode()) {
+            // A fixed starting player (sim -fp) uses the same rule for every game of the match,
+            // which also overrides "the loser of the previous game goes first" below.
+            if (game.getRules().isReplayMode() || game.getRules().isFixedStartingPlayer()) {
                 List<Player> replayPlayers = game.getPlayers();
                 int startIdx = game.getRules().getReplayStartingPlayerIndex();
                 if (startIdx >= 0 && startIdx < replayPlayers.size()) {
