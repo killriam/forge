@@ -328,6 +328,11 @@ public class DeckController<T extends DeckBase> {
             return;
         }
 
+        // A card under test that the editor took out must not stay listed in CardsUnderTest
+        if (model instanceof Deck deck) {
+            deck.pruneCardsUnderTest();
+        }
+
         // copy to new instance before adding to current folder so further changes are auto-saved
         currentFolder.add((T) model.copyTo(model.getName()));
         model.setDirectory(DeckProxy.getDeckDirectory(currentFolder));

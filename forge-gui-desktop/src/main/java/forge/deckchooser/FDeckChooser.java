@@ -932,6 +932,15 @@ public class FDeckChooser extends JPanel implements IDecksComboBoxListener {
     }
 
     public void restoreSavedState() {
+        restoreSavedState(false);
+    }
+
+    /**
+     * @param forceReload true after a deck was saved: the deck list is rebuilt from storage even when the
+     *                    saved deck is already selected. The selected entry would otherwise keep pointing at
+     *                    the deck as it was before the save, and the next game would be played with that copy.
+     */
+    public void restoreSavedState(final boolean forceReload) {
         if (stateSetting == null) {
             //if can't restore saved state, just refresh deck list
             refreshDecksList(selectedDeckType, true, null);
@@ -946,7 +955,7 @@ public class FDeckChooser extends JPanel implements IDecksComboBoxListener {
 
         // GUARD: If we're already showing the correct deck type and have the right deck selected,
         // don't trigger a refresh that might clear the selection
-        if (selectedDeckType == deckTypeFromState && lstDecks != null && lstDecks.getItemCount() > 0) {
+        if (!forceReload && selectedDeckType == deckTypeFromState && lstDecks != null && lstDecks.getItemCount() > 0) {
             final List<String> currentlySelected = new ArrayList<>();
             for (DeckProxy deck : lstDecks.getSelectedItems()) {
                 currentlySelected.add(deck.toString());

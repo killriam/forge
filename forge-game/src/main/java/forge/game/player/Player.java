@@ -1819,10 +1819,22 @@ public class Player extends GameEntity implements Comparable<Player> {
         final List<String> targetNames = deck.getCardsUnderTest();
 
         // Collect all cards in library matching any of targetNames
+        // Only cards already in the library are moved; a listed name the library doesn't hold is skipped,
+        // never created. At game setup (before any card is drawn) such a name is reported once per shuffle.
         final List<Card> underTestInLib = new ArrayList<>();
+        final Set<String> namesInLib = new HashSet<>();
         for (Card c : currentLib) {
             if (targetNames.contains(c.getName())) {
                 underTestInLib.add(c);
+                namesInLib.add(c.getName());
+            }
+        }
+        if (game.getAge() == GameStage.BeforeMulligan) {
+            for (final String name : targetNames) {
+                if (!namesInLib.contains(name)) {
+                    System.out.println("[CardsUnderTest] " + getName() + ": '" + name
+                            + "' is listed under test but is not in the deck's library - skipped");
+                }
             }
         }
         if (underTestInLib.isEmpty()) {

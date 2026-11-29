@@ -328,9 +328,10 @@ public class VLobby implements ILobbyView {
         }
     }
 
+    /** Called after the deck editor saved a deck: reload every seat's deck so no seat keeps the pre-save copy. */
     public void updateDeckPanel() {
         for (final PlayerPanel playerPanel : playerPanels) {
-            playerPanel.getDeckChooser().restoreSavedState();
+            playerPanel.getDeckChooser().restoreSavedState(true);
         }
     }
 

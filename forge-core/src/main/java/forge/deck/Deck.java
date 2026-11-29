@@ -796,6 +796,26 @@ public class Deck extends DeckBase implements Iterable<Entry<DeckSection, CardPo
         }
     }
 
+    /**
+     * Drops every CardsUnderTest name that no longer has a copy anywhere in the deck (e.g. after the
+     * deck editor took the card out), so the metadata never names a card the deck doesn't hold.
+     * @return the names that were dropped
+     */
+    public List<String> pruneCardsUnderTest() {
+        final List<String> dropped = new ArrayList<>();
+        if (cardsUnderTest.isEmpty()) {
+            return dropped;
+        }
+        final CardPool all = getAllCardsInASinglePool(true, false);
+        for (final String name : new ArrayList<>(cardsUnderTest)) {
+            if (all.countByName(name) == 0) {
+                cardsUnderTest.remove(name);
+                dropped.add(name);
+            }
+        }
+        return dropped;
+    }
+
     public boolean isCardUnderTest(String cardName) {
         if (cardName == null) {
             return false;
