@@ -997,6 +997,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // if it's blink or bounce, try to save my about to die stuff
             final boolean blink = (destination.equals(ZoneType.Exile) && (subApi == ApiType.DelayedTrigger
                     || "DelayedBlink".equals(sa.getParam("AILogic")) || (subApi == ApiType.ChangeZone && subAffected.equals("Remembered"))));
+            // Blink of several of my own permanents at once (Temporal Tribulation, Ghostly Flicker): the
+            // single-target logic below never applies to them, and filtering to opponents' cards leaves nothing.
+            if (blink && sa.getMinTargets() > 1 && !sa.hasParam("AITgtOwnCards")) {
+                return chooseMultiBlinkTargets(ai, sa, list, immediately, subApi == ApiType.DelayedTrigger);
+            }
             if ((destination.equals(ZoneType.Hand) || blink) && sa.getMinTargets() <= 1) {
                 // save my about to die stuff
                 Card tobounce = canBouncePermanent(ai, sa, list);
@@ -1260,6 +1265,69 @@ public class ChangeZoneAi extends SpellAbilityAi {
      * @param list possible targets
      * @return target to bounce, null if no good targets
      */
+    /**
+     * Targets for a blink that must exile two or more of the AI's own permanents. Worth it to save a
+     * threatened permanent, or (post-combat on its own turn, when a delayed return comes back at this end
+     * step) to re-trigger enter-the-battlefield abilities. Free fillers are tapped lands, then tapped
+     * creatures - they come back untapped. Needs at least one saved or re-triggered permanent.
+     */
+    private static boolean chooseMultiBlinkTargets(final Player ai, final SpellAbility sa, final CardCollection list,
+            final boolean immediately, final boolean returnsAtEndStep) {
+        final Game game = ai.getGame();
+        final PhaseHandler ph = game.getPhaseHandler();
+        final CardCollection mine = CardLists.filter(list, c -> !c.isToken() && c.getOwner().equals(ai)
+                && c.getController().equals(ai) && c.getAttachedTo() == null);
+
+        final CardCollection threatened = new CardCollection();
+        if (!game.getStack().isEmpty()) {
+            final List<GameObject> objects = ComputerUtil.predictThreatenedObjects(ai, sa);
+            for (final Card c : mine) {
+                if (objects.contains(c)) {
+                    threatened.add(c);
+                }
+            }
+        } else if (ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS) && game.getCombat() != null) {
+            for (final Card c : CardLists.filter(mine, CardPredicates.CREATURES)) {
+                if (c.getShieldCount() == 0 && ComputerUtilCombat.combatantWouldBeDestroyed(ai, c, game.getCombat())) {
+                    threatened.add(c);
+                }
+            }
+        }
+
+        final CardCollection etb = CardLists.filter(mine, c -> c.hasETBTrigger(false) && !threatened.contains(c));
+        if (threatened.isEmpty()) {
+            // Value blink only after combat on my own turn, so a delayed return comes back this end step
+            // and nothing is missing during combat.
+            final boolean goodTime = immediately || sa.isTrigger() || sa.getParent() != null
+                    || (ph.isPlayerTurn(ai) && ph.is(PhaseType.MAIN2)) || (!returnsAtEndStep && ph.isPlayerTurn(ai)
+                    && !ph.getPhase().isBefore(PhaseType.MAIN2));
+            if (etb.isEmpty() || !goodTime) {
+                return false;
+            }
+        }
+
+        final List<Card> chosen = new java.util.ArrayList<>(threatened);
+        chosen.addAll(etb);
+        final CardCollection fillers = CardLists.filter(mine, c -> c.isTapped() && !chosen.contains(c)
+                && c.getCounters().isEmpty() && c.getEnchantedBy().isEmpty() && c.getEquippedBy().isEmpty());
+        chosen.addAll(CardLists.filter(fillers, CardPredicates.LANDS));
+        chosen.addAll(CardLists.filter(fillers, CardPredicates.CREATURES));
+
+        for (final Card c : chosen) {
+            if (!sa.canAddMoreTarget()) {
+                break;
+            }
+            if (sa.canTarget(c) && !sa.getTargets().contains(c)) {
+                sa.getTargets().add(c);
+            }
+        }
+        if (sa.isMinTargetChosen()) {
+            return true;
+        }
+        sa.resetTargets();
+        return false;
+    }
+
     private static Card canBouncePermanent(final Player ai, SpellAbility sa, CardCollectionView list) {
         Game game = ai.getGame();
         // filter out untargetables

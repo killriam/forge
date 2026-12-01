@@ -29,6 +29,9 @@ public class LondonMulligan extends AbstractMulligan {
         for (final Card c : player.getController().tuckCardsViaMulligan(hand, tuckingCards)) {
             player.getGame().getAction().moveToLibrary(c, -1, null);
         }
+        if (tuckingCards > 0) {
+            player.ensureCardsUnderTestAfterMulliganBottom(handSizeAfterNextMulligan());
+        }
     }
 
     @Override

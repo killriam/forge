@@ -173,6 +173,9 @@ public class Game {
     // Replay draw tracker (optional, only in replay mode — keeps mulligan hands deterministic)
     private forge.game.log.ReplayDrawTracker replayDrawTracker;
 
+    // Branch replay state and P1 draw/cast tally (BRANCH line, REPLAY_DIVERGED, NEVER_CAST)
+    private final forge.game.log.ReplayBranch replayBranch = new forge.game.log.ReplayBranch(this);
+
     /**
      * Gets the id.
      *
@@ -1583,5 +1586,9 @@ public class Game {
 
     public void setReplayDrawTracker(forge.game.log.ReplayDrawTracker tracker) {
         this.replayDrawTracker = tracker;
+    }
+
+    public forge.game.log.ReplayBranch getReplayBranch() {
+        return replayBranch;
     }
 }

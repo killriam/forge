@@ -53,7 +53,7 @@ public class SimulateMatch {
     private static Boolean flatMonteCarloMax = null;
 
     /** What this build's sim mode supports, printed by {@code sim -capabilities} so a caller can check first. */
-    public static final String SIM_CAPABILITIES = "cards-under-test-window first-player per-game-seed";
+    public static final String SIM_CAPABILITIES = "cards-under-test-window first-player per-game-seed replay-swap-branch never-cast-report";
 
     /** Set by -ss: game i (0-based) of the run starts from seed perGameSeedBase + i. */
     private static Long perGameSeedBase = null;
@@ -286,6 +286,7 @@ public class SimulateMatch {
                 return;
             }
             p1.setGuaranteeCardsUnderTestInOpeningWindow(window);
+            rules.setBranchReport(true); // print the BRANCH line when P1 draws its card under test
             System.out.println("Cards under test " + p1.getDeck().getCardsUnderTest() + " kept within P1's top "
                     + window + " library cards");
         }
@@ -301,22 +302,74 @@ public class SimulateMatch {
             System.out.println("Seat " + firstSeat + " takes the first turn in every game");
         }
 
+        if ((params.containsKey("swap") || params.containsKey("branch") || params.containsKey("bs"))
+                && !params.containsKey("r")) {
+            System.out.println("-swap, -branch and -bs need a recorded game (-r <replay>.json)");
+            return;
+        }
+
         // Replay mode: reorder libraries from a replay JSON log
         if (params.containsKey("r")) {
             String replayPath = params.get("r").get(0);
             rules.setReplayLogPath(replayPath);
             System.out.println("Replay mode enabled: " + replayPath);
 
-            // Also extract forced play sequence from CAST/ACTIVATE events
-            Map<String, List<String>> playSeq =
-                    forge.game.ReplayPlaySequenceParser.parse(new File(replayPath));
-            if (!playSeq.isEmpty()) {
-                rules.setForcedPlaySequence(playSeq);
+            // -swap "old=new": P1's recorded draws and plays of old become new
+            String swapFrom = null;
+            String swapTo = null;
+            if (params.containsKey("swap")) {
+                final String swap = String.join(" ", params.get("swap"));
+                final int eq = swap.indexOf('=');
+                if (eq <= 0 || eq == swap.length() - 1) {
+                    System.out.println("-swap needs \"<recorded card>=<card to play instead>\", got \"" + swap + "\"");
+                    return;
+                }
+                swapFrom = swap.substring(0, eq).trim();
+                swapTo = swap.substring(eq + 1).trim();
+                rules.setReplaySwap(swapFrom, swapTo);
+                System.out.println("Replay swap for P1: " + swapFrom + " -> " + swapTo);
+            }
+
+            // -branch draw: hand over to the AI when P1 draws the swapped card (or its card under test)
+            if (params.containsKey("branch")) {
+                final List<String> b = params.get("branch");
+                if (b.isEmpty() || !"draw".equals(b.get(0))) {
+                    System.out.println("-branch supports only \"draw\", got " + b);
+                    return;
+                }
+                rules.setBranchOnDraw(true);
+            }
+            if (params.containsKey("bs")) {
+                if (!params.containsKey("branch")) {
+                    System.out.println("-bs needs -branch draw");
+                    return;
+                }
+                rules.setBranchSeed(Long.parseLong(params.get("bs").get(0)));
+            }
+
+            // Recorded plays and mulligans, matched to this run by seat (P1..Pn), not by lobby name
+            final forge.game.ReplayPlaySequenceParser.SeatReplay recorded;
+            try {
+                recorded = forge.game.ReplayPlaySequenceParser.parseBySeat(new File(replayPath));
+            } catch (java.io.IOException e) {
+                System.out.println("Could not read replay " + replayPath + ": " + e.getMessage());
+                return;
+            }
+            if (swapFrom != null && recorded.plays.containsKey("P1")) {
+                recorded.plays.put("P1", new ArrayList<>(forge.game.log.ReplayBranch.applySwap(
+                        recorded.plays.get("P1"), swapFrom, swapTo)));
+            }
+            if (!recorded.plays.isEmpty()) {
+                rules.setForcedPlaySequence(recorded.plays);
+                if (rules.isBranchOnDraw()) {
+                    rules.setForcedPlayTimes(recorded.times); // strict: recorded turn and phase, no own plays
+                }
                 if (outputGamelog) {
                     System.out.println("[replay] Loaded forced play sequence for "
-                            + playSeq.size() + " player(s)");
+                            + recorded.plays.size() + " player(s)");
                 }
             }
+            rules.setForcedMulligans(recorded.mulligans);
         }
 
         // Scenario mode: load starting hands and first draws from a scenario JSON file.
@@ -386,7 +439,7 @@ public class SimulateMatch {
     }
 
     private static void argumentHelp() {
-        System.out.println("Syntax: forge.exe sim -d <deck1[.dck]> ... <deckX[.dck]> -D [D] -n [N] -m [M] -t [T] -p [P] -f [F] -q -r [R] -s [S] -ss [SS] -g [G] -fp [FP] -scenario [SC] -l [L1] [L2] -a [A] -mc [on|off]");
+        System.out.println("Syntax: forge.exe sim -d <deck1[.dck]> ... <deckX[.dck]> -D [D] -n [N] -m [M] -t [T] -p [P] -f [F] -q -r [R] -s [S] -ss [SS] -g [G] -fp [FP] -scenario [SC] -l [L1] [L2] -a [A] -mc [on|off] -swap [OLD=NEW] -branch draw -bs [BS]");
         System.out.println("\tsim - stands for simulation mode");
         System.out.println("\tdeck1 (or deck2,...,X) - constructed deck name or filename (has to be quoted when contains multiple words)");
         System.out.println("\tdeck is treated as file if it ends with a dot followed by three numbers or letters");
@@ -407,6 +460,12 @@ public class SimulateMatch {
         System.out.println("\tmc - Flat Monte Carlo AI refinement for this run, on, max or off (default off in simulations; max = desktop strength). Prints timing statistics at the end when on.");
         System.out.println("\tq - Quiet flag. Output just the game result, not the entire game log.");
         System.out.println("\tr - Replay mode. Path to a replay JSON log; reorders libraries to match recorded draw order.");
+        System.out.println("\t    Recorded draws, plays and mulligans are matched to this run's seats (P1 = first -d deck).");
+        System.out.println("\tswap - With -r: \"old=new\" - P1 draws and plays new wherever the recording has old.");
+        System.out.println("\tbranch - With -r: \"draw\" - replay strictly until P1 draws the swapped card (or until the");
+        System.out.println("\t    mulligans end if it is in the opening hand), then every AI plays freely; draws stay as recorded.");
+        System.out.println("\t    Prints BRANCH turn=.. life=.. permanents=.. hands=.. there, and REPLAY_DIVERGED for plays that can't be made.");
+        System.out.println("\tbs - With -branch: RNG seed applied at the branch point.");
         System.out.println("\tscenario - Scenario mode. Path to a scenario JSON (mtg-replay format, mode=scenario).");
         System.out.println("\t    Loads starting hands + first draws into GameRules and verifies them after game start.");
         System.out.println("\t    (Not \"-s\" - that's taken by the RNG seed flag above.)");
@@ -720,6 +779,14 @@ public class SimulateMatch {
             }
         } catch (Exception e) {
             System.err.println("Failed to save game log: " + e.getMessage());
+        }
+
+        final forge.game.log.ReplayBranch branch = g1.getReplayBranch();
+        if (g1.getRules().isBranchReport() && !branch.isReached()) {
+            System.out.println("BRANCH_NOT_REACHED: P1 never drew its card under test");
+        }
+        for (Map.Entry<String, Integer> e : branch.getNeverCast().entrySet()) {
+            System.out.println("NEVER_CAST: " + e.getKey() + " drawn=" + e.getValue());
         }
 
         // If both players life totals to 0 in a single turn, the game should end in a draw

@@ -138,6 +138,15 @@ public class ReplayLibraryReorderer {
                     break;
                 }
             }
+            if (matched == null) {
+                // double-faced / split cards: the log or a -swap may name "Front // Back"
+                for (Card c : remaining) {
+                    if (ReplayBranch.sameCard(c.getName(), cardName)) {
+                        matched = c;
+                        break;
+                    }
+                }
+            }
             if (matched != null) {
                 reordered.add(matched);
                 remaining.remove(matched);
@@ -167,35 +176,39 @@ public class ReplayLibraryReorderer {
      */
     public static void reorderLibraries(Game game, String replayJsonPath) {
         try {
-            Map<String, List<String>> drawOrder = parseDrawOrder(replayJsonPath);
-            if (drawOrder.isEmpty()) {
-                LOG.warn("No draw order found in replay log: {}", replayJsonPath);
-                return;
-            }
-
-            boolean isShuffleReplay = game.getRules() != null && game.getRules().isShuffleReplay();
-            List<Player> players = game.getPlayers();
-            for (int i = 0; i < players.size(); i++) {
-                Player p = players.get(i);
-                // In Shuffle Replay mode, the human player plays with a normally shuffled deck
-                if (isShuffleReplay && (i == 0 || !p.isAI())) {
-                    LOG.info("Shuffle Replay: keeping {}'s library shuffled normally", p.getName());
-                    continue;
-                }
-                String playerId = "P" + (i + 1);
-                List<String> playerDrawOrder = drawOrder.get(playerId);
-                if (playerDrawOrder != null && !playerDrawOrder.isEmpty()) {
-                    reorderLibrary(p, playerDrawOrder);
-                } else {
-                    LOG.debug("No draw order for {} in replay log", playerId);
-                }
-            }
-
-            LOG.info("Library reorder complete for {} players from replay: {} (shuffleReplay={})",
-                    players.size(), replayJsonPath, isShuffleReplay);
+            reorderLibraries(game, parseDrawOrder(replayJsonPath));
         } catch (IOException e) {
             LOG.error("Failed to load replay log for library reordering: {}", replayJsonPath, e);
         }
+    }
+
+    /** Reorders every seat's library from an already parsed (and possibly swapped) draw order. */
+    public static void reorderLibraries(Game game, Map<String, List<String>> drawOrder) {
+        if (drawOrder.isEmpty()) {
+            LOG.warn("No draw order found in replay log");
+            return;
+        }
+
+        boolean isShuffleReplay = game.getRules() != null && game.getRules().isShuffleReplay();
+        List<Player> players = game.getRegisteredPlayers();
+        for (int i = 0; i < players.size(); i++) {
+            Player p = players.get(i);
+            // In Shuffle Replay mode, the human player plays with a normally shuffled deck
+            if (isShuffleReplay && (i == 0 || !p.isAI())) {
+                LOG.info("Shuffle Replay: keeping {}'s library shuffled normally", p.getName());
+                continue;
+            }
+            String playerId = "P" + (i + 1);
+            List<String> playerDrawOrder = drawOrder.get(playerId);
+            if (playerDrawOrder != null && !playerDrawOrder.isEmpty()) {
+                reorderLibrary(p, playerDrawOrder);
+            } else {
+                LOG.debug("No draw order for {} in replay log", playerId);
+            }
+        }
+
+        LOG.info("Library reorder complete for {} players (shuffleReplay={})",
+                players.size(), isShuffleReplay);
     }
 }
 

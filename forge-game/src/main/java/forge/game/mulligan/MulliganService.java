@@ -91,11 +91,16 @@ public class MulliganService {
 
                 Player p = mulligan.getPlayer();
 
-                boolean keep = !mulligan.canMulligan() ||
-                        p.getController().mulliganKeepHand(
+                // A replay (sim -r) repeats the recorded number of mulligans instead of asking the player
+                final java.util.Map<String, Integer> forced = game.getRules().getForcedMulligans();
+                final Integer forcedCount = forced == null ? null
+                        : forced.getOrDefault(forge.game.log.ReplayBranch.seatId(p), 0);
+                boolean keep = !mulligan.canMulligan() || (forcedCount != null
+                        ? mulligan.timesMulliganed >= forcedCount
+                        : p.getController().mulliganKeepHand(
                                 firstPlayer,
                                 mulligan.tuckCardsDuringMulligan()
-                        );
+                        ));
 
                 if (game.isGameOver()) {
                     // conceded during mulligan prompt

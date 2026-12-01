@@ -419,6 +419,12 @@ public class ReplayNotationExporter {
      * Set the game outcome information (winner, turns, duration).
      * Should be called when the game ends.
      */
+    /** meta.branch (if the branch point was reached) and meta.never_cast for P1. */
+    private void setBranchMeta(ReplayMeta meta) {
+        meta.setBranch(game.getReplayBranch().getInfo());
+        meta.setNeverCast(game.getReplayBranch().getNeverCast());
+    }
+
     public void setGameOutcome(GameOutcome outcome) {
         if (outcome == null) {
             return;
@@ -457,6 +463,7 @@ public class ReplayNotationExporter {
 
         // Set turns
         meta.setTurns(outcome.getLastTurnNumber());
+        setBranchMeta(meta);
 
         // Set duration
         long durationMs = System.currentTimeMillis() - gameStartTime;
@@ -469,6 +476,7 @@ public class ReplayNotationExporter {
      */
     public void setOutcomeFromEvent(String winningPlayerName, int lastTurnNumber, List<String> outcomeStrings) {
         ReplayMeta meta = replayLog.getMeta();
+        setBranchMeta(meta);
         meta.setTurns(lastTurnNumber);
         if (winningPlayerName != null) {
             for (Player p : allPlayersOrdered) {

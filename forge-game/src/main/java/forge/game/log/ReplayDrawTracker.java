@@ -130,7 +130,7 @@ public class ReplayDrawTracker {
     // -------------------------------------------------------------------------
 
     private static String getPlayerId(Player player) {
-        return "P" + (player.getGame().getPlayers().indexOf(player) + 1);
+        return ReplayBranch.seatId(player);
     }
 }
 

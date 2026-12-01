@@ -377,6 +377,7 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
 
         game.updateStackForView();
         game.fireEvent(new GameEventSpellAbilityCast(sp, si, stack.size() - 1));
+        game.getReplayBranch().onSpellCast(sp);
 
         // Keep a human-facing forced-play-sequence hint (see GameRules.popForcedPlayIfMatches)
         // in sync with what was actually cast/activated. AI seats pop their own queue entry

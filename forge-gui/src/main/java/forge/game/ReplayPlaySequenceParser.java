@@ -98,6 +98,65 @@ public final class ReplayPlaySequenceParser {
         return result;
     }
 
+    /** A recorded game's plays and mulligans keyed by seat ("P1", "P2", ...), not by lobby name. */
+    public static final class SeatReplay {
+        /** Seat -> card names of its CAST / ACTIVATE / PLAY_LAND events, in order. Mutable. */
+        public final Map<String, List<String>> plays = new LinkedHashMap<>();
+        /** Seat -> the time marker ("T3.MP2:1") of each entry in {@link #plays}, index-aligned. */
+        public final Map<String, List<String>> times = new LinkedHashMap<>();
+        /** Seat -> number of mulligans taken; every seat of the game is listed, 0 if it kept. */
+        public final Map<String, Integer> mulligans = new LinkedHashMap<>();
+    }
+
+    /**
+     * Like {@link #parse(File)}, but keyed by recorded seat so a replay can run with other decks and
+     * lobby names; also returns each play's time marker and the mulligan counts.
+     */
+    public static SeatReplay parseBySeat(final File replayFile) throws IOException {
+        final SeatReplay out = new SeatReplay();
+        try (Reader reader = new FileReader(replayFile)) {
+            final JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            for (final String seat : buildIdToNameMap(root).keySet()) {
+                out.mulligans.put(seat, 0);
+            }
+            final String eventsKey = root.has("log_l1") ? "log_l1" : "events";
+            if (!root.has(eventsKey) || !root.get(eventsKey).isJsonArray()) {
+                return out;
+            }
+            for (final JsonElement el : root.getAsJsonArray(eventsKey)) {
+                if (!el.isJsonObject()) {
+                    continue;
+                }
+                final JsonObject ev = el.getAsJsonObject();
+                final String type = getString(ev, "type");
+                final String actor = getString(ev, "a");
+                if (type == null || actor == null) {
+                    continue;
+                }
+                if ("MULLIGAN".equals(type)) {
+                    final JsonObject data = ev.has("data") && ev.get("data").isJsonObject() ? ev.getAsJsonObject("data") : null;
+                    if (data != null && "mulligan".equals(getString(data, "decision"))) {
+                        out.mulligans.merge(actor, 1, Integer::sum);
+                    }
+                    continue;
+                }
+                if (!PLAY_EVENT_TYPES.contains(type)) {
+                    continue;
+                }
+                final String cardName = resolveCardName(ev);
+                if (cardName == null) {
+                    continue;
+                }
+                out.plays.computeIfAbsent(actor, k -> new ArrayList<>()).add(cardName);
+                final String t = getString(ev, "t");
+                out.times.computeIfAbsent(actor, k -> new ArrayList<>()).add(t != null ? t : "");
+            }
+        } catch (final RuntimeException e) {
+            throw new IOException("Not a readable replay JSON: " + replayFile + " (" + e.getMessage() + ")", e);
+        }
+        return out;
+    }
+
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------

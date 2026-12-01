@@ -1289,6 +1289,7 @@ public class Player extends GameEntity implements Comparable<Player> {
             if (game.getReplayDrawTracker() != null) {
                 game.getReplayDrawTracker().onCardDrawn(this);
             }
+            game.getReplayBranch().onCardDrawn(this, c);
 
             // CR 121.6c additional actions can't be performed when draw gets replaced
             // but "drawn this way" effects should still count them
@@ -1697,16 +1698,18 @@ public class Player extends GameEntity implements Comparable<Player> {
 
         // In Replay Mode, silently restore the forced library draw order after every shuffle
         // so the player draws the same cards as in the original game.
-        if (game.getRules().isReplayMode()
-                && "always".equals(game.getRules().getShuffleRestore())
-                && game.getRules().getForcedLibraryOrder() != null) {
-            int idx = game.getPlayers().indexOf(this);
+        // A CLI replay (sim -r) has a draw tracker but no replay-mode flag: it restores the recorded draws too.
+        if ("always".equals(game.getRules().getShuffleRestore())
+                && ((game.getRules().isReplayMode() && game.getRules().getForcedLibraryOrder() != null)
+                    || game.getReplayDrawTracker() != null)) {
+            int idx = game.getRegisteredPlayers().indexOf(this);
             if (idx >= 0) {
                 // In Shuffle Replay mode, human player's library is not force-reordered
                 if (game.getRules().isShuffleReplay() && (idx == 0 || !this.isAI())) {
                     ensureCardsUnderTestInTop10();
                 } else {
-                    java.util.List<String> forced = game.getRules().getForcedLibraryOrder().get("P" + (idx + 1));
+                    java.util.List<String> forced = game.getRules().getForcedLibraryOrder() == null ? null
+                            : game.getRules().getForcedLibraryOrder().get("P" + (idx + 1));
                     // Prefer the recorded draw sequence from the current draw position: restoring
                     // the *initial* library order would re-draw already-drawn cards' positions
                     // (mulligans) and ignore cards removed by library searches.
@@ -1800,6 +1803,22 @@ public class Player extends GameEntity implements Comparable<Player> {
         if (!isGuaranteeCardsUnderTestTop10()) {
             return;
         }
+        ensureCardsUnderTestInTop(getRegisteredPlayer().getCardsUnderTestWindow());
+    }
+
+    /**
+     * London mulligan: the kept hand was drawn from the top of the window and then some cards were put on
+     * the bottom. A card under test among them goes back into the part of the window not drawn yet, so it
+     * is still drawn within the window's first N cards.
+     */
+    public void ensureCardsUnderTestAfterMulliganBottom(final int handSizeDrawn) {
+        if (!isGuaranteeCardsUnderTestTop10()) {
+            return;
+        }
+        ensureCardsUnderTestInTop(Math.max(1, getRegisteredPlayer().getCardsUnderTestWindow() - handSizeDrawn));
+    }
+
+    private void ensureCardsUnderTestInTop(final int window) {
         final RegisteredPlayer rp = getRegisteredPlayer();
         final Deck deck = rp != null ? rp.getDeck() : null;
         if (deck == null || deck.getCardsUnderTest().isEmpty()) {
@@ -1815,7 +1834,7 @@ public class Player extends GameEntity implements Comparable<Player> {
         }
         final List<Card> currentLib = new ArrayList<>(libZone.getCards());
         final int libSize = currentLib.size();
-        final int topWindow = Math.min(rp.getCardsUnderTestWindow(), libSize);
+        final int topWindow = Math.min(window, libSize);
         final List<String> targetNames = deck.getCardsUnderTest();
 
         // Collect all cards in library matching any of targetNames

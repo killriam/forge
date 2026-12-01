@@ -442,4 +442,57 @@ public class GameRules {
             }
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Branch replay (sim -r ... -swap -branch draw -bs): replay a recorded game with one card
+    // swapped, and hand over to the AI the moment P1 draws the swapped card.
+    // -------------------------------------------------------------------------
+
+    /** P1's recorded card name replaced in the replayed draws and plays ({@code -swap old=new}); null = no swap. */
+    private String replaySwapFrom = null;
+    private String replaySwapTo = null;
+
+    public String getReplaySwapFrom() { return replaySwapFrom; }
+    public String getReplaySwapTo() { return replaySwapTo; }
+    public void setReplaySwap(final String from, final String to) {
+        this.replaySwapFrom = from;
+        this.replaySwapTo = to;
+    }
+
+    /**
+     * Recorded time marker ("T3.MP2:1") of each {@link #getForcedPlaySequence()} entry, index-aligned per key.
+     * When set, the sequence is replayed strictly: an entry is played in its recorded turn and phase, the AI
+     * makes no plays of its own in between, and an entry that can't be made in its turn is reported as
+     * REPLAY_DIVERGED and dropped. Null = the soft scenario behaviour.
+     */
+    private Map<String, List<String>> forcedPlayTimes = null;
+
+    public Map<String, List<String>> getForcedPlayTimes() { return forcedPlayTimes; }
+    public void setForcedPlayTimes(final Map<String, List<String>> times) { this.forcedPlayTimes = times; }
+
+    /** Recorded number of mulligans per seat ("P1" ...); a seat listed here mulligans exactly that often. */
+    private Map<String, Integer> forcedMulligans = null;
+
+    public Map<String, Integer> getForcedMulligans() { return forcedMulligans; }
+    public void setForcedMulligans(final Map<String, Integer> mulligans) { this.forcedMulligans = mulligans; }
+
+    /**
+     * -branch draw: when P1 draws its card under test, the forced play sequence ends for every seat and the
+     * RNG is reset to {@link #getBranchSeed()}. Forced draws stay on.
+     */
+    private boolean branchOnDraw = false;
+
+    public boolean isBranchOnDraw() { return branchOnDraw; }
+    public void setBranchOnDraw(final boolean value) { this.branchOnDraw = value; }
+
+    /** Report-only: print the BRANCH line when P1 draws its card under test, change nothing (base game, -g). */
+    private boolean branchReport = false;
+
+    public boolean isBranchReport() { return branchReport || branchOnDraw; }
+    public void setBranchReport(final boolean value) { this.branchReport = value; }
+
+    private Long branchSeed = null;
+
+    public Long getBranchSeed() { return branchSeed; }
+    public void setBranchSeed(final Long seed) { this.branchSeed = seed; }
 }

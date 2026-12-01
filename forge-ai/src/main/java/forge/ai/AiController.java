@@ -1858,6 +1858,83 @@ public class AiController {
         return heuristicAbilities;
     }
 
+    /** Turn of a replay time marker ("T3.MP2:1" -> 3); -1 if unreadable. */
+    private static int replayTurn(final String marker) {
+        if (marker == null || !marker.startsWith("T")) {
+            return -1;
+        }
+        int end = 1;
+        while (end < marker.length() && Character.isDigit(marker.charAt(end))) {
+            end++;
+        }
+        return end > 1 ? Integer.parseInt(marker.substring(1, end)) : -1;
+    }
+
+    /** Order of a replay time marker's phase within its turn ("T3.MP2:1" -> MP2 -> 5). */
+    private static int replayPhaseRank(final String marker) {
+        final int dot = marker == null ? -1 : marker.indexOf('.');
+        if (dot < 0) {
+            return -1;
+        }
+        final int colon = marker.indexOf(':', dot);
+        final String code = colon < 0 ? marker.substring(dot + 1) : marker.substring(dot + 1, colon);
+        switch (code) {
+            case "UNTAP": return 0;
+            case "UPKEEP": return 1;
+            case "DRAW": return 2;
+            case "MP1": return 3;
+            case "COMBAT": return 4;
+            case "MP2": return 5;
+            case "END_OF_TURN": return 6;
+            case "CLEANUP": return 7;
+            default: return -1;
+        }
+    }
+
+    private static int replayPhaseRank(final PhaseType phase) {
+        if (phase == null) {
+            return -1;
+        }
+        switch (phase) {
+            case UNTAP: return 0;
+            case UPKEEP: return 1;
+            case DRAW: return 2;
+            case MAIN1: return 3;
+            case MAIN2: return 5;
+            case END_OF_TURN: return 6;
+            case CLEANUP: return 7;
+            default: return 4; // the combat steps
+        }
+    }
+
+    /** True if this AI could play a card of that name right now (land drop, or a castable/activatable ability). */
+    private boolean canPlayForcedNow(final String cardName) {
+        final CardCollection lands = ComputerUtilAbility.getAvailableLandsToPlay(game, player);
+        if (lands != null) {
+            for (final Card land : lands) {
+                if (forge.game.log.ReplayBranch.sameCard(land.getName(), cardName)) {
+                    return true;
+                }
+            }
+        }
+        final CardCollection cards = new CardCollection(player.getCardsIn(ZoneType.Hand));
+        cards.addAll(player.getCardsIn(ZoneType.Command));
+        cards.addAll(player.getCardsIn(ZoneType.Battlefield));
+        cards.addAll(player.getCardsIn(ZoneType.Graveyard));
+        cards.addAll(player.getCardsIn(ZoneType.Exile));
+        for (final Card card : cards) {
+            if (!forge.game.log.ReplayBranch.sameCard(card.getName(), cardName)) {
+                continue;
+            }
+            for (final SpellAbility sa : card.getAllPossibleAbilities(player, false)) {
+                if (sa.canPlay() && ComputerUtilMana.canPayManaCost(sa, player, 0, false)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private List<SpellAbility> chooseSpellAbilityToPlayImpl() {
         AiCache.clear();
         // Reset cached predicted combat, as it may be stale. It will be
@@ -1873,10 +1950,33 @@ public class AiController {
         // When a replay JSON was loaded via -r or scenario events, the AI follows the original
         // play sequence before falling back to heuristic decisions.
         final Map<String, List<String>> forcedSeq = game.getRules().getForcedPlaySequence();
-        if (forcedSeq != null) {
+        // A branch replay (sim -branch draw) ends the forced sequence for everyone at the branch point.
+        if (forcedSeq != null && game.getReplayBranch().isForcedPlayActive()) {
           try {
-            final String lobbyName = player.getLobbyPlayer().getName();
+            // A CLI replay keys the sequence by recorded seat ("P1"), a GUI replay or scenario by lobby name.
+            final String seatId = forge.game.log.ReplayBranch.seatId(player);
+            final String lobbyName = forcedSeq.containsKey(seatId) ? seatId : player.getLobbyPlayer().getName();
             final List<String> seq = forcedSeq.get(lobbyName);
+            // Strict replay (recorded time per entry): plays happen in their recorded turn and phase, the AI
+            // makes none of its own in between, and a play that can't be made in time is dropped as diverged.
+            final Map<String, List<String>> forcedTimes = game.getRules().getForcedPlayTimes();
+            final List<String> times = forcedTimes != null ? forcedTimes.get(lobbyName) : null;
+            if (forcedTimes != null) {
+                final int turnNow = game.getPhaseHandler().getTurn();
+                final int phaseNow = replayPhaseRank(game.getPhaseHandler().getPhase());
+                while (seq != null && !seq.isEmpty() && times != null && !times.isEmpty()
+                        && (replayTurn(times.get(0)) < turnNow
+                            || (replayTurn(times.get(0)) == turnNow && replayPhaseRank(times.get(0)) < phaseNow
+                                && !canPlayForcedNow(seq.get(0))))) {
+                    game.getReplayBranch().noteDiverged(replayTurn(times.get(0)), player, seq.remove(0));
+                    times.remove(0);
+                }
+                if (seq == null || seq.isEmpty() || times == null || times.isEmpty()
+                        || replayTurn(times.get(0)) > turnNow
+                        || (replayTurn(times.get(0)) == turnNow && replayPhaseRank(times.get(0)) > phaseNow)) {
+                    return null; // nothing recorded for now: pass priority
+                }
+            }
             if (seq != null && !seq.isEmpty()) {
                 final String nextCardName = seq.get(0);
                 // Recorded sacrifice-cost target for this same queue entry, if any - popped in
@@ -1901,12 +2001,13 @@ public class AiController {
                 final CardCollection availableLands = ComputerUtilAbility.getAvailableLandsToPlay(game, player);
                 if (availableLands != null) {
                     for (final Card land : availableLands) {
-                        if (land.getName().equals(nextCardName)) {
+                        if (forge.game.log.ReplayBranch.sameCard(land.getName(), nextCardName)) {
                             final List<SpellAbility> landAbilities = land.getAllPossibleAbilities(player, true);
                             landAbilities.removeIf(sa -> !sa.isLandAbility());
                             if (!landAbilities.isEmpty()) {
                                 seq.remove(0);
                                 if (sacSeq != null && !sacSeq.isEmpty()) sacSeq.remove(0);
+                                if (times != null && !times.isEmpty()) times.remove(0);
                                 forcedSeqHeadCardName = null;
                                 LOG.info("Forced play (land): '{}' for {}", nextCardName, lobbyName);
                                 return singleSpellAbilityList(landAbilities.get(0));
@@ -1922,11 +2023,12 @@ public class AiController {
                 castableZoneCards.addAll(player.getCardsIn(ZoneType.Graveyard));
                 castableZoneCards.addAll(player.getCardsIn(ZoneType.Exile));
                 for (final Card card : castableZoneCards) {
-                    if (!card.getName().equals(nextCardName)) continue;
+                    if (!forge.game.log.ReplayBranch.sameCard(card.getName(), nextCardName)) continue;
                     for (final SpellAbility sa : card.getAllPossibleAbilities(player, false)) {
                         if (sa.canPlay() && ComputerUtilMana.canPayManaCost(sa, player, 0, false)) {
                             seq.remove(0);
                             if (sacSeq != null && !sacSeq.isEmpty()) sacSeq.remove(0);
+                            if (times != null && !times.isEmpty()) times.remove(0);
                             forcedSeqHeadCardName = null;
                             if (nextSacrificeName != null) {
                                 pendingForcedSacrificeCardName = nextCardName;
@@ -1941,6 +2043,10 @@ public class AiController {
                     }
                 }
                 final boolean isTurnEnding = currentPhase == PhaseType.END_OF_TURN || currentPhase == PhaseType.CLEANUP;
+                if (forcedTimes != null) {
+                    // strict replay: wait within the recorded phase; the check above drops it once that is over
+                    return null;
+                }
                 if (isMyTurn && currentTurn > forcedSeqHeadFirstSeenTurn && isTurnEnding) {
                     // Soft enforcement: the card was uncastable throughout its initial turn and a
                     // subsequent own-turn where both Main 1 and Main 2 have now concluded. Give up

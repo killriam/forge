@@ -76,6 +76,17 @@ public class ReplayMeta {
 
     public boolean isShuffleReplay() { return "shuffle".equalsIgnoreCase(replayedMode); }
 
+    /** Table state at the branch point of a branch replay or -g game; null if never reached. */
+    private forge.game.log.ReplayBranch.Info branch;
+    /** P1 cards drawn but never cast: front-face name -> times drawn. Null when not tracked. */
+    private Map<String, Integer> neverCast;
+
+    public forge.game.log.ReplayBranch.Info getBranch() { return branch; }
+    public void setBranch(forge.game.log.ReplayBranch.Info branch) { this.branch = branch; }
+
+    public Map<String, Integer> getNeverCast() { return neverCast; }
+    public void setNeverCast(Map<String, Integer> neverCast) { this.neverCast = neverCast; }
+
     // -------------------------------------------------------------------------
     // Inner class: PlayerMeta
     // -------------------------------------------------------------------------

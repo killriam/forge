@@ -270,7 +270,36 @@ public class ReplayJsonSerializer {
         if (meta.getReplayedMode() != null) {
             json.append(",\n    \"replayed_mode\": \"").append(escape(meta.getReplayedMode())).append("\"");
         }
+        final forge.game.log.ReplayBranch.Info branch = meta.getBranch();
+        if (branch != null) {
+            json.append(",\n    \"branch\": {\"turn\": ").append(branch.turn)
+                    .append(", \"life\": ").append(intMap(branch.life))
+                    .append(", \"permanents\": ").append(branch.permanents)
+                    .append(", \"hands\": ").append(intMap(branch.hands))
+                    .append(", \"diverged_before\": ").append(branch.divergedBefore).append("}");
+        }
+        if (meta.getNeverCast() != null) {
+            json.append(",\n    \"never_cast\": [");
+            boolean firstNc = true;
+            for (Map.Entry<String, Integer> e : meta.getNeverCast().entrySet()) {
+                json.append(firstNc ? "" : ", ").append("{\"name\": \"").append(escape(e.getKey()))
+                        .append("\", \"drawn\": ").append(e.getValue()).append("}");
+                firstNc = false;
+            }
+            json.append("]");
+        }
         json.append("\n  }");
+    }
+
+    private static String intMap(Map<String, Integer> m) {
+        final StringBuilder sb = new StringBuilder("{");
+        for (Map.Entry<String, Integer> e : m.entrySet()) {
+            if (sb.length() > 1) {
+                sb.append(", ");
+            }
+            sb.append("\"").append(escape(e.getKey())).append("\": ").append(e.getValue());
+        }
+        return sb.append("}").toString();
     }
 
     private static void appendCardIndex(StringBuilder json, Map<String, CardDefinition> cardIndex) {

@@ -2373,12 +2373,18 @@ public class GameAction {
             // Replay mode: reorder libraries to match recorded draw order
             String replayLogPath = game.getRules().getReplayLogPath();
             if (replayLogPath != null) {
-                forge.game.log.ReplayLibraryReorderer.reorderLibraries(game, replayLogPath);
                 // Initialize per-mulligan draw tracker so that each mulligan shuffle
                 // is followed by a deterministic re-reorder from the correct position.
                 try {
                     java.util.Map<String, java.util.List<String>> drawOrder =
                             forge.game.log.ReplayLibraryReorderer.parseDrawOrder(replayLogPath);
+                    // -swap old=new: P1 draws the new card wherever the recorded game drew the old one
+                    final String swapFrom = game.getRules().getReplaySwapFrom();
+                    if (swapFrom != null && drawOrder.containsKey("P1")) {
+                        drawOrder.put("P1", forge.game.log.ReplayBranch.applySwap(
+                                drawOrder.get("P1"), swapFrom, game.getRules().getReplaySwapTo()));
+                    }
+                    forge.game.log.ReplayLibraryReorderer.reorderLibraries(game, drawOrder);
                     game.setReplayDrawTracker(new forge.game.log.ReplayDrawTracker(drawOrder));
                 } catch (java.io.IOException e) {
                     // Non-fatal: mulligans will be non-deterministic but the game still runs
@@ -2464,6 +2470,7 @@ public class GameAction {
             }
 
             game.setAge(GameStage.Play);
+            game.getReplayBranch().afterMulligans();
 
             //<THIS CODE WILL WORK WITH PHASE = NULL>
             if (game.getRules().hasAppliedVariant(GameType.Planechase)) {
