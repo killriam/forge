@@ -145,7 +145,7 @@ public enum VSubmenuGauntletCommanderBuild implements IVSubmenu<CSubmenuGauntlet
     }
 
     public void updateDeckPanel() {
-        lstLeft.restoreSavedState();
+        lstLeft.restoreSavedState(true);
     }
 
     public void focusName() {

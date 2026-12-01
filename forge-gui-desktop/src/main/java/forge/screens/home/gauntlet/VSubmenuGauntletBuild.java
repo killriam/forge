@@ -153,7 +153,7 @@ public enum VSubmenuGauntletBuild implements IVSubmenu<CSubmenuGauntletBuild> {
     }
 
     public void updateDeckPanel() {
-        lstLeft.restoreSavedState();
+        lstLeft.restoreSavedState(true);
     }
 
     public void focusName() {

@@ -99,7 +99,7 @@ public enum VSubmenuGauntletCommanderQuick implements IVSubmenu<CSubmenuGauntlet
     }
 
     public void updateDeckPanel() {
-        lstDecks.restoreSavedState();
+        lstDecks.restoreSavedState(true);
     }
 
     /* (non-Javadoc)

@@ -66,6 +66,7 @@ public class FDeckChooser extends JPanel implements IDecksComboBoxListener {
 
     private final FLabel btnViewDeck = new FLabel.ButtonBuilder().text(localizer.getMessage("lblViewDeck")).fontSize(14).build();
     private final FLabel btnRandom = new FLabel.ButtonBuilder().fontSize(14).build();
+    private final FLabel btnReloadDecks = new FLabel.ButtonBuilder().text("Reload Decks from Disk").fontSize(14).build();
     private final FCheckBox cbCardsUnderTestTop10 = new FCheckBox("Guarantee Cards Under Test in first 10 drawn cards");
     private JPanel pnlDeckUrl;
     private FTextField txtDeckUrl;
@@ -117,6 +118,22 @@ public class FDeckChooser extends JPanel implements IDecksComboBoxListener {
         lstDecks.setItemActivateCommand(cmdViewDeck);
         lstDecks.setSelectCommand(this::handleDeckSelection);
         btnViewDeck.setCommand(cmdViewDeck);
+        btnReloadDecks.setToolTipText("Re-read the deck folders, e.g. after MaMo or another program wrote a deck while Forge was open");
+        btnReloadDecks.setCommand((UiCommand) FDeckChooser::reloadDecksFromDisk);
+    }
+
+    /**
+     * Re-reads every deck folder from disk and rebuilds the open deck lists, so a deck written by another
+     * program while Forge runs (e.g. a MaMo rematch deck) can be picked without restarting Forge.
+     */
+    public static void reloadDecksFromDisk() {
+        final List<String> problems = FModel.getDecks().reloadFromDisk();
+        for (final String problem : problems) {
+            System.err.println("[ReloadDecks] " + problem);
+        }
+        System.out.println("[ReloadDecks] Deck folders reloaded from disk"
+                + (problems.isEmpty() ? "" : " (" + problems.size() + " failed, see above)"));
+        forge.screens.deckeditor.controllers.DeckController.refreshOpenDeckLists();
     }
 
     public void initialize() {
@@ -420,7 +437,8 @@ public class FDeckChooser extends JPanel implements IDecksComboBoxListener {
         this.add(lstDecksContainer, "w 100%, growy, pushy, spanx 2, wrap");
         this.add(cbCardsUnderTestTop10, "w 100%, h 25px!, gaptop 3px, gapbottom 3px, spanx 2, wrap");
         this.add(btnViewDeck, "w 50%-3px, h 30px!, gaptop 5px, gapright 6px");
-        this.add(btnRandom, "w 50%-3px, h 30px!, gaptop 5px");
+        this.add(btnRandom, "w 50%-3px, h 30px!, gaptop 5px, wrap");
+        this.add(btnReloadDecks, "w 100%, h 30px!, gaptop 5px, spanx 2");
         updateDeckUrlPanelVisibility();
         updateCardsUnderTestVisibility();
         if (isShowing()) {

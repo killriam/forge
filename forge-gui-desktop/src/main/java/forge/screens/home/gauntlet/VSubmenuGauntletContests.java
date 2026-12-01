@@ -114,7 +114,7 @@ public enum VSubmenuGauntletContests implements IVSubmenu<CSubmenuGauntletContes
     }
 
     public void updateDeckPanel() {
-        lstDecks.restoreSavedState();
+        lstDecks.restoreSavedState(true);
     }
 
     /** @return {@link javax.swing.JButton} */

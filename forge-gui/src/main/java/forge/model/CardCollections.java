@@ -27,6 +27,9 @@ import forge.util.storage.StorageBase;
 import forge.util.storage.StorageImmediatelySerialized;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Holds editable maps of decks saved to disk. Adding or removing items to(from)
@@ -181,5 +184,29 @@ public class CardCollections {
      *  {@link #getNetworkEventDecks()} re-reads from disk. */
     public final void reloadNetworkEventDecks() {
         networkEvent = null;
+    }
+
+    /**
+     * Re-reads the user's deck folders from disk, e.g. after another program (such as a companion app)
+     * wrote a deck while Forge was running. Each storage is reloaded in place, so open editors and deck
+     * lists keep working with it; storages not loaded yet are read on first use anyway.
+     *
+     * @return one line per storage that failed to reload (empty when all succeeded)
+     */
+    public final List<String> reloadFromDisk() {
+        final List<String> problems = new ArrayList<>();
+        final List<IStorage<?>> loaded = Arrays.asList(constructed, commander, oathbreaker, tinyLeaders, brawl,
+                draft, sealed, winston, cube, scheme, plane);
+        for (final IStorage<?> storage : loaded) {
+            if (storage instanceof StorageImmediatelySerialized<?> reloadable) {
+                try {
+                    reloadable.reload();
+                } catch (RuntimeException e) {
+                    problems.add(storage.getName() + ": " + e.getMessage());
+                }
+            }
+        }
+        networkEvent = null;
+        return problems;
     }
 }

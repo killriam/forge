@@ -339,6 +339,14 @@ public class DeckController<T extends DeckBase> {
         modelInStorage = true;
         setSaved(true);
 
+        refreshOpenDeckLists();
+    }
+
+    /**
+     * Rebuilds the deck lists of the New Game lobby and the Gauntlet screens from storage, so no seat or
+     * list keeps a deck as it was before a save or a reload from disk.
+     */
+    public static void refreshOpenDeckLists() {
         VSubmenuConstructed.SINGLETON_INSTANCE.getLobby().updateDeckPanel();
         VSubmenuGauntletBuild.SINGLETON_INSTANCE.updateDeckPanel();
         VSubmenuGauntletQuick.SINGLETON_INSTANCE.updateDeckPanel();

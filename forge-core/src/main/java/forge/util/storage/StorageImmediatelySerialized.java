@@ -21,6 +21,7 @@ import forge.util.IItemSerializer;
 import forge.util.TextUtil;
 
 import java.io.File;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -84,6 +85,21 @@ public class StorageImmediatelySerialized<T> extends StorageBase<T> {
         }
         catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    /**
+     * Re-reads this folder (and its subfolders) from disk in place, so everything holding this storage,
+     * such as an open deck editor or a deck list, sees the files as they are now: files written by
+     * another program are added or updated, deleted files disappear. The folder is read completely
+     * before anything is replaced, so a file that fails to load leaves the storage as it was.
+     */
+    public void reload() {
+        final Map<String, T> fresh = serializer.readAll();
+        map.clear();
+        map.putAll(fresh);
+        if (subfolders instanceof StorageNestedFolders<T> nested) {
+            nested.reload(serializer.getSubFolders(), nestedFactory);
         }
     }
 
