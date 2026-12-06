@@ -57,6 +57,11 @@ public enum VSubmenuConstructed implements IVSubmenu<CSubmenuConstructed> {
         return vLobby;
     }
 
+    /** The lobby model behind {@link #getLobby()}: seats, their names and decks. */
+    public GameLobby getGameLobby() {
+        return lobby;
+    }
+
     /////////////////////////////////////
     //========== Overridden from IVDoc
 

@@ -19,20 +19,36 @@ package forge.view;
 
 import forge.GuiDesktop;
 import forge.Singletons;
+import forge.deck.Deck;
+import forge.deckchooser.FDeckChooser;
 import forge.error.ExceptionHandler;
 import forge.game.GameType;
+import forge.gamemodes.match.GameLobby;
+import forge.gamemodes.match.LobbySlot;
 import forge.gui.GuiBase;
 import forge.gui.card.CardReaderExperiments;
+import forge.gui.framework.EDocID;
+import forge.gui.framework.FScreen;
 import forge.localinstance.properties.ForgePreferences;
 import forge.localinstance.properties.ForgePreferences.FPref;
+import forge.model.CardCollections;
 import forge.model.FModel;
+import forge.screens.home.CHomeUI;
+import forge.screens.home.VLobby;
 import forge.screens.home.replay.CSubmenuReplay;
+import forge.screens.home.sanctioned.VSubmenuConstructed;
+import forge.screens.match.CMatchUI;
+import forge.screens.match.VMatchUI;
+import forge.toolbox.FOptionPane;
 import forge.util.BuildInfo;
+import forge.util.storage.IStorage;
 import io.sentry.Sentry;
 
 import javax.swing.SwingUtilities;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -174,6 +190,9 @@ public final class Main {
             final String[] guiArgs = "gui".equals(mode) ? Arrays.copyOfRange(args, 1, args.length) : args;
             try {
                 final GuiLaunchOptions options = parseGuiLaunchOptions(guiArgs);
+                // A Forge window already open takes this launch over (reloads decks, starts the match) and
+                // this process exits; with none open, it carries on and becomes that window itself.
+                InstanceHandoff.handOffIfRunning(guiArgs);
                 startGui(options);
             } catch (IllegalArgumentException ex) {
                 System.out.println(ex.getMessage());
@@ -236,11 +255,16 @@ public final class Main {
 
         // Apply CLI deck preselection after FModel/preferences are ready
         if (options != null) {
+            // Before any window opens: a deck with a card Forge doesn't know must not start a game short a card.
+            checkSeatDecksForUnknownCards(options);
             applyGuiLaunchOptions(options);
         }
 
         // Controller can now step in and take over.
         Singletons.getControl().initialize();
+
+        // From now on a later `gui ...` launch hands its match to this window instead of opening a second Forge.
+        InstanceHandoff.startListening();
 
         // Auto-launch a pending replay only now that the GUI, skins, and home screen
         // submenus (which reference skin icons in their constructors) have finished
@@ -324,6 +348,284 @@ public final class Main {
         return args[valueIndex];
     }
 
+    /** Exit code when a deck named on the command line holds a card the card database doesn't know. */
+    public static final int EXIT_UNKNOWN_CARD = 3;
+
+    /**
+     * Stops the process when the deck holds a card the card database couldn't resolve. Without this, Forge
+     * loads such a card as an unsupported placeholder that never enters the game, so the match silently runs
+     * a card short. Prints one {@code Unknown card in deck "<deck>": "<card>"} line per card to stderr and
+     * exits with {@link #EXIT_UNKNOWN_CARD}. Returns the deck unchanged (or null) otherwise.
+     */
+    public static Deck exitOnUnknownCards(final Deck deck) {
+        final List<String> problems = unknownCardLines(deck);
+        if (problems.isEmpty()) {
+            return deck;
+        }
+        exitWith(EXIT_UNKNOWN_CARD, problems);
+        return deck; // not reached
+    }
+
+    /** One {@code Unknown card in deck "<deck>": "<card>"} line per card the card database couldn't resolve. */
+    private static List<String> unknownCardLines(final Deck deck) {
+        final List<String> lines = new ArrayList<>();
+        if (deck != null) {
+            for (final String cardName : deck.getUnsupportedCardNames()) {
+                lines.add("Unknown card in deck \"" + deck.getName() + "\": \"" + cardName + "\"");
+            }
+        }
+        return lines;
+    }
+
+    private static void exitWith(final int code, final List<String> stderrLines) {
+        for (final String line : stderrLines) {
+            System.err.println(line);
+        }
+        System.err.flush();
+        System.exit(code);
+    }
+
+    private static void checkSeatDecksForUnknownCards(final GuiLaunchOptions options) {
+        final List<String> problems = seatDeckUnknownCards(options);
+        if (!problems.isEmpty()) {
+            exitWith(EXIT_UNKNOWN_CARD, problems);
+        }
+    }
+
+    private static List<String> seatDeckUnknownCards(final GuiLaunchOptions options) {
+        final IStorage<Deck> store = deckStoreFor(options.format);
+        final List<String> problems = new ArrayList<>();
+        for (final String deckName : options.seatDecks) {
+            if (deckName != null) {
+                problems.addAll(unknownCardLines(findDeck(store, deckName)));
+            }
+        }
+        return problems;
+    }
+
+    /** Exit code of a handed-off launch whose deck the running Forge has no deck named like. */
+    public static final int EXIT_DECK_NOT_FOUND = 2;
+    /** Exit code of a handed-off launch the running Forge didn't take: the player kept the current match or screen. */
+    public static final int EXIT_HANDOFF_DECLINED = 4;
+
+    /** What a running Forge did with a launch handed to it: exit code for the launching process and lines for its stderr. */
+    static final class HandoffResult {
+        final int exitCode;
+        final List<String> lines;
+
+        HandoffResult(final int exitCode, final List<String> lines) {
+            this.exitCode = exitCode;
+            this.lines = lines;
+        }
+    }
+
+    /**
+     * Runs on the EDT of the Forge that is already open, for the arguments of a later {@code gui ...} launch
+     * (see {@link InstanceHandoff}): reloads the deck folders so a deck written just before (a MaMo rematch)
+     * is found, checks the decks like a fresh launch does, leaves a running match only if the player concedes
+     * it, then sets up the Constructed lobby as a fresh launch would and presses Start once every seat holds
+     * its deck. A launch naming no deck only brings the lobby up.
+     */
+    static HandoffResult runHandedOffLaunch(final String[] args) {
+        final GuiLaunchOptions options;
+        try {
+            options = parseGuiLaunchOptions(args);
+        } catch (IllegalArgumentException ex) {
+            return new HandoffResult(1, List.of(ex.getMessage()));
+        }
+
+        FDeckChooser.reloadDecksFromDisk();
+        final IStorage<Deck> store = deckStoreFor(options.format);
+        final List<String> missing = new ArrayList<>();
+        for (final String deckName : options.seatDecks) {
+            if (deckName != null && findDeck(store, deckName) == null) {
+                missing.add("Deck not found: \"" + deckName + "\"");
+            }
+        }
+        if (!missing.isEmpty()) {
+            return new HandoffResult(EXIT_DECK_NOT_FOUND, missing);
+        }
+        final List<String> unknown = seatDeckUnknownCards(options);
+        if (!unknown.isEmpty()) {
+            return new HandoffResult(EXIT_UNKNOWN_CARD, unknown);
+        }
+
+        bringWindowToFront();
+        if (highestSeat(options) < 0) {
+            // Nothing to play (a plain `gui` launch): showing the open Forge is all it asks for.
+            return new HandoffResult(0, List.of("Forge handoff: brought the open Forge to the front"));
+        }
+        final String keptMatch = leaveOpenMatches(options);
+        if (keptMatch != null) {
+            return new HandoffResult(EXIT_HANDOFF_DECLINED, List.of(keptMatch));
+        }
+        if (!Singletons.getControl().ensureScreenActive(FScreen.HOME_SCREEN)) {
+            return new HandoffResult(EXIT_HANDOFF_DECLINED, List.of("Forge stayed on its current screen"));
+        }
+
+        final GameLobby lobby = VSubmenuConstructed.SINGLETON_INSTANCE.getGameLobby();
+        final VLobby vLobby = VSubmenuConstructed.SINGLETON_INSTANCE.getLobby();
+        final int highestSeat = highestSeat(options);
+        if (highestSeat >= 0) {
+            vLobby.selectOnlyVariant(resolveVariant(options.format));
+            final int seats = Math.min(Math.max(2, highestSeat + 1), lobby.getSlotLimit());
+            while (lobby.getNumberOfSlots() < seats) {
+                lobby.addSlot();
+            }
+            while (lobby.getNumberOfSlots() > seats) {
+                lobby.removeSlot(lobby.getNumberOfSlots() - 1);
+            }
+        }
+        for (int seat = 0; seat < lobby.getNumberOfSlots() && seat < MAX_CLI_SEATS; seat++) {
+            final String name = options.seatNames[seat] == null ? "" : options.seatNames[seat].trim();
+            if (!name.isEmpty()) {
+                lobby.getSlot(seat).setName(name);
+            }
+        }
+        vLobby.update(true);
+        CHomeUI.SINGLETON_INSTANCE.itemClick(EDocID.HOME_CONSTRUCTED);
+        // Only now, after the lobby changes above: each of them can make a seat save the deck it still shows into
+        // the very preference this writes, which put the old deck back.
+        applyGuiLaunchOptions(options);
+        // Force: a seat already showing a deck of this name would otherwise keep the copy from before the reload.
+        vLobby.updateDeckPanel();
+        if (highestSeat >= 0) {
+            startWhenSeated(lobby, vLobby, options.seatDecks.clone());
+        }
+        return new HandoffResult(0, List.of("Forge handoff: the running Forge took over this launch"));
+    }
+
+    /**
+     * Closes the open match tabs for a handed-off launch. A game still running is only left when the player agrees
+     * (one prompt for all of them); it then ends as a loss, with no further concede or win/lose prompts. Returns
+     * null when no match tab is left, otherwise why the launch was not taken over.
+     */
+    private static String leaveOpenMatches(final GuiLaunchOptions options) {
+        final List<FScreen> matches = Singletons.getView().getNavigationBar().getMatchScreens();
+        boolean running = false;
+        for (final FScreen screen : matches) {
+            if (screen.getController() instanceof CMatchUI ui) {
+                if (ui.isNetGame()) {
+                    return "Forge is in an online game; leave it in Forge first";
+                }
+                running |= ui.getGameView() != null && !ui.getGameView().isGameOver();
+            }
+        }
+        if (running) {
+            final StringBuilder seats = new StringBuilder();
+            for (final String deck : options.seatDecks) {
+                if (deck != null) {
+                    seats.append(seats.length() == 0 ? "" : " vs ").append(deck);
+                }
+            }
+            final String prompt = "Another launch asks Forge to start a new match"
+                    + (seats.length() == 0 ? "" : ":\n" + seats) + "\n\nLeave the current match? The game still running counts as a loss.";
+            if (!FOptionPane.showConfirmDialog(prompt, "Start a new match?", "Leave match", "Keep playing", false)) {
+                return "The player kept the current match open in Forge";
+            }
+        }
+        for (final FScreen screen : matches) {
+            if (screen.getController() instanceof CMatchUI ui) {
+                ui.abandonForNewMatch();
+            }
+            if (screen.getView() instanceof VMatchUI view) {
+                view.armBypassConcedeOnClose();
+            }
+            screen.close();
+        }
+        return Singletons.getView().getNavigationBar().getMatchScreens().isEmpty() ? null : "A match tab in Forge could not be closed";
+    }
+
+    /** Presses Start once every seat named on the command line holds its deck (the deck lists load asynchronously). */
+    private static void startWhenSeated(final GameLobby lobby, final VLobby vLobby, final String[] seatDecks) {
+        final long deadline = System.currentTimeMillis() + 20_000;
+        final javax.swing.Timer timer = new javax.swing.Timer(200, null);
+        timer.addActionListener(e -> {
+            boolean seated = true;
+            for (int seat = 0; seat < seatDecks.length; seat++) {
+                if (seatDecks[seat] == null) {
+                    continue;
+                }
+                final LobbySlot slot = lobby.getSlot(seat);
+                if (slot == null || slot.getDeck() == null || !seatDecks[seat].equals(slot.getDeck().getName())) {
+                    seated = false;
+                    break;
+                }
+            }
+            if (seated) {
+                timer.stop();
+                vLobby.clickStart();
+            } else if (System.currentTimeMillis() > deadline) {
+                timer.stop();
+                System.err.println("[Handoff] The lobby did not seat every deck within 20 s; leaving it open for the player to start.");
+            }
+        });
+        timer.start();
+    }
+
+    private static void bringWindowToFront() {
+        final java.awt.Frame frame = Singletons.getView().getFrame();
+        if ((frame.getExtendedState() & java.awt.Frame.ICONIFIED) != 0) {
+            frame.setExtendedState(frame.getExtendedState() & ~java.awt.Frame.ICONIFIED);
+        }
+        // Windows refuses toFront() to a process that isn't in the foreground, which left the concede prompt
+        // behind other windows; a moment of always-on-top raises the frame (and the dialogs it owns) anyway.
+        final boolean wasOnTop = frame.isAlwaysOnTop();
+        frame.setAlwaysOnTop(true);
+        frame.toFront();
+        frame.requestFocus();
+        frame.setAlwaysOnTop(wasOnTop);
+    }
+
+    private static int highestSeat(final GuiLaunchOptions options) {
+        int highestSeat = -1;
+        for (int seat = 0; seat < MAX_CLI_SEATS; seat++) {
+            if (options.seatDecks[seat] != null) {
+                highestSeat = seat;
+            }
+        }
+        return highestSeat;
+    }
+
+    /** The lobby variant a --format stands for (null for plain constructed). Needs Localizer, so only after startup. */
+    private static GameType resolveVariant(final GuiDeckFormat format) {
+        if (format.variantName != null) {
+            for (final GameType gt : GameType.values()) {
+                if (gt.name().equals(format.variantName)) {
+                    return gt;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static IStorage<Deck> deckStoreFor(final GuiDeckFormat format) {
+        final CardCollections decks = FModel.getDecks();
+        switch (format) {
+            case OATHBREAKER: return decks.getOathbreaker();
+            case TINYLEADERS: return decks.getTinyLeaders();
+            case BRAWL: return decks.getBrawl();
+            case CONSTRUCTED: return decks.getConstructed();
+            case COMMANDER:
+            default: return decks.getCommander();
+        }
+    }
+
+    /** The deck with this name in the store or any of its subfolders; null if there is none. */
+    private static Deck findDeck(final IStorage<Deck> store, final String name) {
+        final Deck deck = store.get(name);
+        if (deck != null) {
+            return deck;
+        }
+        for (final IStorage<Deck> folder : store.getFolders()) {
+            final Deck found = findDeck(folder, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
     private static void applyGuiLaunchOptions(final GuiLaunchOptions options) {
         // Plain system property (not a PlayerPanel call): PlayerPanel's static init needs the skin, which isn't loaded yet.
         if (options.guaranteeCardsUnderTest) {
@@ -335,12 +637,7 @@ public final class Main {
                 System.setProperty(CLI_SEAT_NAME_PROPERTY_PREFIX + seat, name);
             }
         }
-        int highestSeat = -1;
-        for (int seat = 0; seat < MAX_CLI_SEATS; seat++) {
-            if (options.seatDecks[seat] != null) {
-                highestSeat = seat;
-            }
-        }
+        final int highestSeat = highestSeat(options);
         if (highestSeat < 0) {
             return;
         }
@@ -363,17 +660,13 @@ public final class Main {
 
         // Resolve GameType by name now that Localizer is ready
         final Set<GameType> variants = EnumSet.noneOf(GameType.class);
-        if (options.format.variantName != null) {
-            for (final GameType gt : GameType.values()) {
-                if (gt.name().equals(options.format.variantName)) {
-                    variants.add(gt);
-                    break;
-                }
-            }
+        final GameType variant = resolveVariant(options.format);
+        if (variant != null) {
+            variants.add(variant);
         }
         // Set variant in memory only — lobby reads in-memory prefs; no save() here
         // to avoid accidentally overwriting user preferences mid-session.
-        prefs.setPref(FPref.UI_LOBBY_SETUP, forge.gamemodes.match.GameLobby.variantsSetup(variants));
+        prefs.setPref(FPref.UI_LOBBY_SETUP, GameLobby.variantsSetup(variants));
     }
 
     private static void printGuiUsage() {

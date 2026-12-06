@@ -118,6 +118,15 @@ public class CardPool extends ItemPool<PaperCard> {
                 artIndex = IPaperCard.DEFAULT_ART_INDEX;  // Reset Any artIndex passed in, at this point
             }
         }
+        if (paperCard == null) {
+            // "Front // Back" as other tools write double-faced, adventure and battle cards: Forge knows them by
+            // their front face only (true split cards like "Fire // Ice" carry the full name and were found above).
+            final int faceSeparator = cardName.indexOf(" // ");
+            if (faceSeparator > 0) {
+                this.add(cardName.substring(0, faceSeparator).trim(), setCode, artIndex, amount, addAny, flags);
+                return;
+            }
+        }
         if (addAny && paperCard == null) {
             paperCard = StaticData.instance().getCommonCards().getCard(cardName);
             selectedDbName = "Common";
@@ -508,9 +517,9 @@ public class CardPool extends ItemPool<PaperCard> {
             return cardRequests;  // empty list
 
         for (String line : lines) {
-            if (line.startsWith(";") || line.startsWith("#")) {
+            if (line.startsWith(";") || line.startsWith("#") || line.trim().startsWith("//")) {
                 continue;
-            } // that is a comment or not-yet-supported card
+            } // that is a comment or not-yet-supported card ("//" too: no card name starts with it)
 
             final Matcher m = p.matcher(line.trim());
             boolean matches = m.matches();

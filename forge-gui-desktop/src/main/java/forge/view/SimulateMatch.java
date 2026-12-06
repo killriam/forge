@@ -943,7 +943,7 @@ public class SimulateMatch {
                 System.out.println("No deck found in " + baseDir);
             }
 
-            return DeckSerializer.fromFile(f);
+            return Main.exitOnUnknownCards(DeckSerializer.fromFile(f));
         }
 
         IStorage<Deck> deckStore = null;
@@ -955,7 +955,7 @@ public class SimulateMatch {
             deckStore = FModel.getDecks().getConstructed();
         }
 
-        return deckStore.get(deckname);
+        return Main.exitOnUnknownCards(deckStore.get(deckname));
     }
 
     // Extended deck testing simulation series

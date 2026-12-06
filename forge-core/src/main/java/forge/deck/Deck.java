@@ -169,6 +169,24 @@ public class Deck extends DeckBase implements Iterable<Entry<DeckSection, CardPo
         return Pair.of(this, unsupported);
     }
 
+    /**
+     * Names of the cards in any section that the card database could not resolve and so were loaded as
+     * unsupported placeholders (a typo, a non-English name, a card Forge doesn't have). Each name once,
+     * in deck order. Unlike {@link #getValid()} this leaves the deck unchanged.
+     */
+    public List<String> getUnsupportedCardNames() {
+        final List<String> names = new ArrayList<>();
+        for (final Entry<DeckSection, CardPool> kv : this) {
+            for (final Entry<PaperCard, Integer> pc : kv.getValue()) {
+                final PaperCard card = pc.getKey();
+                if (card.getRules() != null && card.getRules().isUnsupported() && !names.contains(card.getName())) {
+                    names.add(card.getName());
+                }
+            }
+        }
+        return names;
+    }
+
     public List<PaperCard> getCommanders() {
         List<PaperCard> result = Lists.newArrayList();
         final CardPool cp = get(DeckSection.Commander);

@@ -10,6 +10,7 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.Icon;
@@ -184,6 +185,17 @@ public class FNavigationBar extends FTitleBarBase {
             }
             repaint(); //needed or tab visual sticks around
         }
+    }
+
+    /** The screens of the match tabs currently open. */
+    public List<FScreen> getMatchScreens() {
+        final List<FScreen> screens = new ArrayList<>();
+        for (final NavigationTab tab : tabs) {
+            if (tab.screen.isMatchScreen()) {
+                screens.add(tab.screen);
+            }
+        }
+        return screens;
     }
 
     public boolean hasNetGame() {

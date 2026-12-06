@@ -1016,6 +1016,11 @@ public final class CMatchUI
         FloatingZone.closeAll(); //ensure floating card areas cleared and closed after the game
         selectionZonesShown.clear();
         revealZonesShown.clear();
+        if (isAbandonedForNewMatch()) {
+            // Left for a match started from another launch: its screen is already closed, so no win/lose screen.
+            quitAbandonedMatch();
+            return;
+        }
         if (isNetGame()) {
             writeMatchPreferences();
         }

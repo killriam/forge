@@ -12,6 +12,7 @@ import forge.game.spellability.StackItemView;
 import forge.game.card.CardView.CardStateView;
 import forge.game.event.GameEvent;
 import forge.game.phase.PhaseType;
+import forge.game.player.Player;
 import forge.game.player.PlayerView;
 import forge.game.zone.ZoneType;
 import forge.gui.FThreads;
@@ -418,6 +419,52 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
         IGameController controller = spectator;
         if (controller != null && isGamePaused())
             controller.selectButtonOk();
+    }
+
+    /** Set by {@link #abandonForNewMatch()}: this match is being left for a new one, so no win/lose screen. */
+    private volatile boolean abandonedForNewMatch;
+
+    /**
+     * Leaves this match for a new one the player already agreed to (a launch handed to this window): a game still
+     * running ends as a loss for the humans, the same way leaving after losing ends it, and the match quits
+     * instead of waiting on the win/lose screen. The caller closes the screen.
+     */
+    public void abandonForNewMatch() {
+        abandonedForNewMatch = true;
+        if (gameView != null && !gameView.isGameOver()) {
+            final Game game = gameView.getGame();
+            final List<Player> humans = new ArrayList<>();
+            for (final IGameController controller : getOriginalGameControllers()) {
+                if (controller instanceof PlayerControllerHuman human && human.getPlayer() != null) {
+                    humans.add(human.getPlayer());
+                }
+            }
+            game.getAction().invoke(() -> {
+                // Lose first: a game ended with the humans still in it would count them as winners
+                // (and hand out win achievements such as "win by turn N").
+                for (final Player human : humans) {
+                    if (human.getOutcome() == null) {
+                        human.concede();
+                    }
+                }
+                game.setGameOver(GameEndReason.AllHumansLost);
+                DrawOfferCoordinator.releaseInputQueues(game);
+            });
+            // finishGame() quits once the game has ended
+        } else {
+            quitAbandonedMatch();
+        }
+    }
+
+    protected boolean isAbandonedForNewMatch() {
+        return abandonedForNewMatch;
+    }
+
+    /** What the win/lose screen's Quit does, for a match that is being left without showing that screen. */
+    protected void quitAbandonedMatch() {
+        for (final IGameController controller : getOriginalGameControllers()) {
+            controller.nextGameDecision(NextGameDecision.QUIT);
+        }
     }
 
     /**

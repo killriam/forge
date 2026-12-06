@@ -179,6 +179,37 @@ java -jar forge-gui-desktop-*-jar-with-dependencies.jar --deck "Mein Deck"
 | `--format` | `commander\|oathbreaker\|tinyleaders\|brawl\|constructed` | Wählt Deck-State/Variante für die Vorauswahl | `commander` |
 | `--guarantee-cards-under-test` | - | Hakt für Spieler 1 „Guarantee Cards Under Test in first 10 drawn cards" vor (nur wenn das Deck `CardsUnderTest=` enthält; einmalig, danach frei änderbar) | aus |
 
+### Unknown cards: exit code 3
+
+If a deck named with `--deck`/`--deckN` (or `sim -d`) holds a card that Forge's card database doesn't know (a typo, a non-English name, a card Forge doesn't have yet), Forge does not start. It prints one line per card to stderr and exits with code **3**. This happens after the card database loads, about 10 s after launch, and before any window opens:
+
+```
+Unknown card in deck "killriam - Elves Rematch (2026-02-15)": "Notacard Xyz"
+```
+
+Before this change, such a card was loaded as an unsupported placeholder that never entered the game, so the match quietly ran a card short. Names written as `Front // Back` for double-faced, adventure and battle cards now resolve by their front face, and lines starting with `//` are read as comments.
+
+### Forge already open: the launch is handed over
+
+An open Forge window takes later `gui ...` launches over instead of a second Forge opening. It listens on a loopback port and notes the port and a random token in `forge-gui-instance.txt` in the user's temp folder. A later launch sends its arguments there, and the open Forge then:
+
+1. reloads the deck folders from disk, so a deck written just before (a MaMo rematch) is found,
+2. checks the decks as a fresh launch does (unknown card → exit 3, deck not found → exit 2),
+3. asks the player once before leaving a game in progress ("Leave match" / "Keep playing"); a left game counts as a loss,
+4. sets up the Constructed lobby with the given format, seats, decks and names, and presses Start once every seat holds its deck.
+
+The launching process exits as soon as the open Forge answers:
+
+| Exit | stdout / stderr | Meaning |
+|------|-----------------|---------|
+| 0 | `Forge handoff: the running Forge took over this launch` (both) | the open Forge starts the match |
+| 0 | `Forge handoff: brought the open Forge to the front` (both) | a launch without `--deck`: the open Forge only comes to the front |
+| 2 | `Deck not found: "<name>"` | no deck with that `Name=` in the format's folder |
+| 3 | `Unknown card in deck "<deck>": "<card>"` | as for a fresh launch |
+| 4 | `The player kept the current match open in Forge` (or another reason) | the player chose "Keep playing", or Forge is in an online game |
+
+A file left behind by a Forge that crashed points at a port nobody listens on; the launch then starts Forge normally.
+
 ### Beispiele
 
 ```powershell

@@ -1356,6 +1356,28 @@ public class VLobby implements ILobbyView {
     }
 
     /**
+     * Ticks exactly this variant (none for null) and unticks every other one, as a fresh launch with
+     * {@code --format} sets up the lobby. Unticks first so variants that exclude each other never clash.
+     */
+    public void selectOnlyVariant(final GameType variantType) {
+        for (final VariantCheckBox vcb : vntBoxes) {
+            if (vcb.variant != variantType && vcb.isSelected()) {
+                vcb.setSelected(false);
+            }
+        }
+        for (final VariantCheckBox vcb : vntBoxes) {
+            if (vcb.variant == variantType && !vcb.isSelected()) {
+                vcb.setSelected(true);
+            }
+        }
+    }
+
+    /** Presses Start, as the player would. Used when another Forge launch handed its match to this window. */
+    public void clickStart() {
+        btnStart.doClick();
+    }
+
+    /**
      * Apply a variant and update the checkbox.
      */
     public void applyVariant(final GameType variantType) {
