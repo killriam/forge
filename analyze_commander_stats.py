@@ -186,8 +186,7 @@ class StatsAggregator:
 
 def find_replay_logs(directory: Path) -> List[Path]:
     """Finde alle Commander Replay-Logs im Verzeichnis."""
-    pattern = "replay_Commander_*.json"
-    logs = list(directory.glob(pattern))
+    logs = list(directory.glob("replay_Commander_*.json")) + list(directory.glob("sim_Commander_*.json"))
     return sorted(logs, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
@@ -247,7 +246,7 @@ def main():
 
     # Determine how many recent logs to process
     max_logs = len(logs)
-    if limit_override is not None:
+    if limit_override is not None and limit_override > 0:
         limit = min(limit_override, max_logs)
     elif sys.stdin.isatty():
         print(f"\n💡 Process how many recent logs? (1-{max_logs}, default: 100): ", end="")
